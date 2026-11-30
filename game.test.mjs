@@ -82,6 +82,8 @@ s = apply(s, { type: 'join', id: C, name: 'Kai' });
 assert.equal(apply(s, { type: 'start', id: G }), s);
 s = apply(s, { type: 'start', id: H });
 assert.equal(s.phase, 'drafting');
+const draftHand = s.players[H].hand; // dealt with the draft, kept for round 1
+assert.equal(draftHand.length, 3);
 assert.deepEqual(s.draft, [H, G, C, C, G, H]);
 assert.ok(s.side.text);
 assert.equal(apply(s, { type: 'take', id: G, card: 4 }).pick, 0);
@@ -100,7 +102,7 @@ assert.equal(apply(s, { type: 'take', id: G, card: 4 }).pick, 4); // Chili is ou
 s = apply(s, { type: 'take', id: G, card: 'no', risky: true });
 s = apply(s, { type: 'take', id: H, card: 0 });
 assert.equal(s.phase, 'playing');
-assert.equal(s.players[H].hand.length, 3);
+assert.deepEqual(s.players[H].hand, draftHand);
 
 // Payouts: safe pays by place; risky pays 2x for 1st, +2 for 2nd, 0 for 3rd; Yes/No safe 5 / risky 10 or −5
 {

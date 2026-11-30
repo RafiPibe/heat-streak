@@ -276,7 +276,7 @@ function sounds(a, b, card) {
 const COLS = FINISH + 1;
 const FACES = ['pickles', 'toastie', 'moose', 'inky', 'chili'];
 const face = (m, cls = 'face') => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true"><use href="mascots.svg#${FACES[m]}"/></svg>`;
-const EVERYONE = { name: 'Everyone', color: '#f2a33a' };
+const EVERYONE = { name: 'Everyone', color: '#e0528f' }; // pink: no mascot wears it
 
 function boardHTML() {
   const tiles = [];
@@ -316,9 +316,10 @@ function statusOf(x) {
 // A race card. Global cards have no mascot.
 function raceCard(c, attrs = '', cls = '') {
   const m = MASCOTS[c.m] ?? EVERYONE;
-  return `<button class="rc ${cls}" style="--m:${m.color}" ${attrs}>
+  const all = c.kind === 'all';
+  return `<button class="rc${all ? ' everyone' : ''} ${cls}" style="--m:${m.color}" ${attrs}>
     <span class="who">${c.m != null ? face(c.m) : ''}${m.name}</span>
-    <span class="act">${cardText(c)}</span>
+    <span class="act">${cardText(c)}${all ? '<small>No finish, no falling</small>' : ''}</span>
   </button>`;
 }
 
@@ -539,6 +540,8 @@ function corner(s, p) {
   let hand = '';
   if (s.phase === 'playing' && !p.played) {
     hand = `<div class="group"><h3>Your hand · pick one for the pile</h3><div class="hand">${p.hand.map((c, i) => raceCard(c, `data-act="play" data-i="${i}"`)).join('')}</div></div>`;
+  } else if (s.phase === 'drafting' && p.hand.length) {
+    hand = `<div class="group"><h3>Your hand · you'll slip one in after the bets</h3><div class="hand">${p.hand.map((c) => raceCard(c, 'disabled')).join('')}</div></div>`;
   } else if (p.played && (s.phase === 'playing' || s.phase === 'revealing')) {
     const waiting = Object.values(s.players).filter((q) => !q.played).length;
     hand = `<div class="group"><h3>${s.phase === 'playing' && waiting ? `Your card is in · waiting for ${waiting}` : 'Your card is in the pile'}</h3><div class="hand">${raceCard(p.played, 'disabled')}</div></div>`;

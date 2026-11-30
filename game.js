@@ -175,7 +175,8 @@ function newRace(s, rng) {
   s.winner = null;
   s.placing = null;
   s.last = null;
-  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: [], played: null, delta: 0 });
+  // The round 1 hand comes with the draft, so players can bet with it in mind.
+  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: draw(HAND, rng), played: null, delta: 0 });
 }
 
 // The best card still on the table for a mascot, or the Yes / No card.
@@ -208,7 +209,7 @@ function newRound(s, rng) {
   s.phase = 'playing';
   s.pile = [];
   s.step = 0;
-  for (const q of Object.values(s.players)) Object.assign(q, { hand: draw(HAND, rng), played: null });
+  for (const q of Object.values(s.players)) Object.assign(q, { hand: s.round > 1 || !q.hand.length ? draw(HAND, rng) : q.hand, played: null });
 }
 
 function startReveal(s, rng) {

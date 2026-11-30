@@ -455,3 +455,9 @@ h2, h3 { margin: 0; font-weight: 600; }
 .sticky.big-side { position: relative; width: min(420px, calc(100vw - 32px)); padding: 24px 28px; rotate: -2deg; box-shadow: 8px 8px 0 var(--drop); }
 .sticky.big-side b { display: block; font-size: 32px; margin-top: 4px; }
 .banner .count { font-size: clamp(96px, 16vw, 160px); margin: 0; line-height: 1; }
+
+/* Everyone cards: pink, on pink-tinted stock, with the reminder that nobody wins or trips from them */
+.rc.everyone { background: #fbe3ec; }
+.rc .act small { display: block; margin-top: 4px; font-size: 11px; font-weight: 500; line-height: 1.15; color: #a3305f; }
+.rc.flipped .act small, .rc.big .act small { font-size: 15px; }
+.rc.small .act small { font-size: 9px; }
