@@ -10,6 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // shortcut: ?ui=arcade|picnic|sticker previews a look, drop this once one is picked
+    const ui = new URLSearchParams(location.search).get('ui');
+    if (['arcade', 'picnic', 'sticker'].includes(ui)) document.write(`<link rel="stylesheet" href="themes/${ui}.css">`);
+  </script>
   <script type="module" src="app.js"></script>
 </head>
 <body>

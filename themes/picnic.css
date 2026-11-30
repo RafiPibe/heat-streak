@@ -1,0 +1,54 @@
+/* Picnic: a board game unfolded on a blanket on a sunny afternoon. Soft, round, warm. */
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap');
+
+:root {
+  color-scheme: light;
+  --bg: #faf3e3;
+  --surface: #fffaf0;
+  --raised: #f2e7cf;
+  --hover: #ece0c4;
+  --line: rgba(74, 52, 28, 0.12);
+  --line-strong: rgba(74, 52, 28, 0.22);
+  --text: #3b2a19;
+  --text-2: #6e5842;
+  --muted: #9c876f;
+  --accent: #e4573d;
+  --accent-hover: #d64a30;
+  --on-accent: #fffaf0;
+  --good: #3f8f4a;
+  --bad: #c8432c;
+  --turf-a: #a6d47f;
+  --turf-b: #9acb73;
+  --chalk: rgba(255, 255, 255, 0.55);
+  --r-control: 14px;
+  --r-card: 24px;
+  --display: 'Fredoka', system-ui, sans-serif;
+  --body: 'Fredoka', system-ui, sans-serif;
+}
+
+.home h1 { font-size: 76px; letter-spacing: -0.01em; }
+.card { box-shadow: 0 2px 0 var(--line); }
+.track { border: 6px solid var(--surface); box-shadow: 0 2px 0 var(--line-strong); }
+
+/* Pieces look like wooden game tokens with a cream rim */
+.token { box-shadow: 0 0 0 3px #fffaf0, 0 3px 0 3px rgba(74, 52, 28, 0.25); }
+.star svg { fill: rgba(255, 250, 240, 0.75); }
+.checkpoint { background: repeating-linear-gradient(180deg, #fffaf0 0 6px, transparent 6px 12px); width: 3px; }
+.finish { opacity: 0.7; background: repeating-conic-gradient(#fffaf0 0 25%, #3b2a19 0 50%) 0 0 / 14px 14px; }
+.piece .token::after { border-left-color: #fffaf0; }
+.piece.back .token::after { border-right-color: #fffaf0; }
+
+/* Cards: rounded game cards with a dashed inner frame */
+.hs-card {
+  background: #fffaf0;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 6px var(--m), inset 0 0 0 8px #fffaf0, inset 0 0 0 9px rgba(74, 52, 28, 0.2), 0 3px 0 rgba(74, 52, 28, 0.2);
+  padding: 14px 12px;
+}
+.hs-card:hover:not(:disabled) { transform: translateY(-6px) rotate(1.5deg); box-shadow: inset 0 0 0 6px var(--m), inset 0 0 0 8px #fffaf0, inset 0 0 0 9px rgba(74, 52, 28, 0.2), 0 8px 0 rgba(74, 52, 28, 0.15); }
+.hs-card.back { background: repeating-linear-gradient(45deg, #e4573d 0 8px, #ea6b52 8px 16px); box-shadow: inset 0 0 0 6px #fffaf0; }
+.btn.primary { box-shadow: 0 3px 0 #b4402a; }
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
+.hs-card-act { font-size: 17px; line-height: 1.05; }
+.reveal .hs-card-act { font-size: 30px; }
