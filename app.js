@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, PAYOUT, MAX_PLAYERS } from './game.js';
+import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, SIDE_PAY, takeable, betText } from './game.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
 const sb = createClient('https://qwkosdxnppljktjxxpfl.supabase.co', 'sb_publishable_W2vGXzb33zrbITWtevgaQw_RRhh1Vil', {
@@ -18,11 +18,11 @@ store.set('hs-id', me);
 let state = null;
 let channel = null;
 let timer = null;
-let pick = null; // mascot index chosen in the bet form
-let stake = 10;
+let pick = null; // betting card selected in the draft: a mascot index, 'yes' or 'no'
 let pickRound = 0;
 
 const isHost = () => state?.hostId === me;
+const money = (n) => `${n < 0 ? '−' : ''}$${Math.abs(n) % 1 ? Math.abs(n).toFixed(1) : Math.abs(n)}`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---------- network ----------
@@ -123,7 +123,7 @@ function renderHome(msg = '') {
     <section class="home">
       <div>
         <h1>Heat Streak</h1>
-        <p class="lede">Bet on a mascot, then slip a card into the shuffled pile to push it ahead, or trip up the rest. Two to six friends, five races.</p>
+        <p class="lede">Draft betting cards on five mascots, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.</p>
         <form id="home" novalidate>
           <div>
             <label for="name">Your name</label>
@@ -178,7 +178,7 @@ function renderRoomShell() {
       <section class="track" id="board" aria-label="Race track">${board('', '')}</section>
       <aside class="side">
         <div class="card" id="panel"></div>
-        <div class="card"><ul class="players" id="players"></ul></div>
+        <div class="card"><p class="sidebet" id="side"></p><ul class="players" id="players"></ul></div>
       </aside>
     </div>`;
   document.getElementById('code').addEventListener('click', () => navigator.clipboard?.writeText(location.href));
@@ -187,22 +187,25 @@ function renderRoomShell() {
 function render() {
   const s = state;
   const meP = s.players[me];
-  if (s.race !== pickRound) { pick = null; pickRound = s.race; }
+  if (`${s.race}-${s.pick}` !== pickRound) { pick = null; pickRound = `${s.race}-${s.pick}`; } // new turn clears the selection
   document.getElementById('round').textContent = s.race
     ? `Race ${s.race} of ${RACES}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}`
     : 'Lobby';
   paintBoard(document.getElementById('board'), s.mascots);
   document.getElementById('status').textContent =
-    { lobby: 'Waiting to start', betting: 'Bets open', playing: 'Players choosing cards', revealing: `Card ${s.step} of ${s.pile.length}`, results: 'Finished', over: 'Game over' }[s.phase];
+    { lobby: 'Waiting to start', drafting: 'Picking betting cards', playing: 'Players choosing cards', revealing: `Card ${s.step} of ${s.pile.length}`, results: 'Finished', over: 'Game over' }[s.phase];
   document.getElementById('last').textContent = s.last ?? '';
 
-  const ranked = Object.entries(s.players).sort((a, b) => b[1].coins - a[1].coins);
+  const side = document.getElementById('side');
+  side.hidden = !s.side || s.phase === 'over';
+  side.innerHTML = s.side ? `<span class="label">Side bet</span>${s.side.text}${s.phase === 'results' ? ` · <b>${s.yes ? 'Yes' : 'No'}</b>` : ''}` : '';
+  const ranked = Object.entries(s.players).sort((a, b) => b[1].money - a[1].money);
   document.getElementById('players').innerHTML = ranked.map(([id, p]) => `
     <li>
       <span class="who">${esc(p.name)}${id === me ? ' <span class="you">you</span>' : ''}${id === s.hostId ? ' <span class="you">host</span>' : ''}
         <span class="bet">${betLine(p)}</span></span>
-      ${s.phase === 'results' && p.delta ? `<span class="delta ${p.delta > 0 ? 'up' : 'down'}">${p.delta > 0 ? '+' : ''}${p.delta}</span>` : ''}
-      <span class="coins">${p.coins}</span>
+      ${s.phase === 'results' && p.delta ? `<span class="delta ${p.delta > 0 ? 'up' : 'down'}">${p.delta > 0 ? '+' : ''}${money(p.delta)}</span>` : ''}
+      <span class="coins">${money(p.money)}</span>
     </li>`).join('');
 
   const html = meP ? panel(s, meP) : `<h2>Room is full</h2><p class="sub">This room already has ${MAX_PLAYERS} players</p>`;
@@ -212,8 +215,8 @@ function render() {
 
 function betLine(p) {
   if (state.phase === 'lobby' || state.phase === 'over') return '';
-  const bet = p.bet ? `${p.bet.stake} on ${MASCOTS[p.bet.m].name}` : state.phase === 'betting' ? 'Choosing' : 'No bet';
-  return state.phase === 'playing' ? `${bet} · ${p.played ? 'card in' : 'choosing a card'}` : bet;
+  const bets = p.bets.map(betText).join(' · ') || (state.phase === 'drafting' ? 'No cards yet' : 'No bets');
+  return state.phase === 'playing' ? `${bets} · ${p.played ? 'card in' : 'choosing a card'}` : bets;
 }
 
 function panel(s, p) {
@@ -224,26 +227,7 @@ function panel(s, p) {
       return `<h2>Waiting for players</h2>
         <p class="sub">Send your friends the code <b>${s.code}</b> or click it to copy the link</p>
         ${host ? `<button class="btn primary wide" data-act="start">Start game</button>` : `<p class="sub">${hostName} starts the game</p>`}`;
-    case 'betting': {
-      if (p.coins < 10) return `<h2>Out of coins</h2><p class="sub">Sit this one out and still play your cards</p>${goButton(s, host)}`;
-      stake = Math.max(10, Math.min(stake, p.coins));
-      const chosen = pick ?? p.bet?.m;
-      return `<h2>Place your bet</h2>
-        <p class="sub">Any winner pays ${PAYOUT} to 1</p>
-        <div class="picks">${MASCOTS.map((m, i) => `
-          <button class="pick" data-act="pick" data-m="${i}" aria-pressed="${chosen === i}">
-            <span class="dot" style="background:${m.color}"></span><span class="name">${m.name}</span><span class="lane-no">Lane ${i + 1}</span>
-          </button>`).join('')}</div>
-        <div class="stake">
-          <button class="btn" data-act="less" aria-label="Lower stake" ${stake <= 10 ? 'disabled' : ''}>−</button>
-          <output class="num" aria-label="Stake">${stake}</output>
-          <button class="btn" data-act="more" aria-label="Raise stake" ${stake + 10 > p.coins ? 'disabled' : ''}>+</button>
-        </div>
-        <div class="stack">
-          <button class="btn wide${host ? '' : ' primary'}" data-act="bet" ${chosen == null ? 'disabled' : ''}>${p.bet ? 'Update bet' : 'Lock bet'}</button>
-          ${goButton(s, host)}
-        </div>`;
-    }
+    case 'drafting': return draftPanel(s);
     case 'playing': {
       const waiting = Object.values(s.players).filter((q) => !q.played).length;
       const forceReveal = host && waiting ? `<button class="btn wide" data-act="reveal">Reveal now · ${waiting} still choosing</button>` : '';
@@ -266,37 +250,54 @@ function panel(s, p) {
     case 'results': {
       const last = s.race >= RACES;
       return `<h2>${MASCOTS[s.winner].name} wins</h2>
-        <p class="sub">${p.bet ? (p.delta > 0 ? `You won ${p.delta} coins` : `You lost ${-p.delta} coins`) : 'You sat this one out'}</p>
+        <p class="sub">${p.bets.length ? `You ${p.delta < 0 ? 'lost' : 'made'} ${money(Math.abs(p.delta))}` : 'You had no betting cards this race'}</p>
+        ${p.bets.length ? `<ul class="payouts">${p.bets.map((b) => `<li><span>${betText(b)}</span><span class="num">${money(b.won)}</span></li>`).join('')}</ul>` : ''}
         <ol class="placing">${s.placing.map((i) => `<li><span class="dot" style="background:${MASCOTS[i].color}"></span>${MASCOTS[i].name}<span class="state">${statusOf(s.mascots[i])}</span></li>`).join('')}</ol>
         ${host ? `<button class="btn primary wide" data-act="next">${last ? 'Final standings' : 'Next race'}</button>` : `<p class="sub">${hostName} starts the next race</p>`}`;
     }
     case 'over': {
-      const [winner] = Object.values(s.players).sort((a, b) => b.coins - a.coins);
+      const [winner] = Object.values(s.players).sort((a, b) => b.money - a.money);
       return `<h2>${esc(winner.name)} takes it</h2>
-        <p class="sub">Finished with ${winner.coins} coins after ${RACES} races</p>
+        <p class="sub">Finished with ${money(winner.money)} after ${RACES} races</p>
         ${host ? `<button class="btn primary wide" data-act="start">Play again</button>` : ''}`;
     }
   }
 }
 
-function goButton(s, host) {
-  if (!host) return '';
-  const players = Object.values(s.players);
-  const ready = players.filter((p) => p.bet).length;
-  return `<button class="btn primary wide" data-act="go">Start race · ${ready} of ${players.length} bets in</button>`;
+function draftPanel(s) {
+  const turn = s.draft[s.pick];
+  const mine = turn === me;
+  const hasSide = s.players[me].bets.some((b) => b.side);
+  const upNext = s.draft.slice(s.pick + 1, s.pick + 4).map((id) => esc(s.players[id]?.name ?? '')).join(', ');
+  const rows = [...MASCOTS.map((_, i) => i), 'yes', 'no'].map((key) => {
+    const c = takeable(s, key);
+    const side = key === 'yes' || key === 'no';
+    const label = side
+      ? `<span class="dot side-dot"></span><span class="name">${key === 'yes' ? 'Yes' : 'No'}</span><span class="pays num">${money(SIDE_PAY)}</span>`
+      : `<span class="dot" style="background:${MASCOTS[key].color}"></span><span class="name">${MASCOTS[key].name}</span>
+         <span class="pays num">${c ? c.pay.join(' / ') : 'none left'}</span>
+         <span class="lane-no">${TIERS.length - s.taken.filter((id) => id.startsWith(`${key}-`)).length} left</span>`;
+    const disabled = !mine || !c || (side && hasSide);
+    return `<button class="pick" data-act="select" data-key="${key}" aria-pressed="${pick === key}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+  }).join('');
+  const sel = mine && pick != null ? takeable(s, pick) : null;
+  const actions = sel ? `<div class="stack">
+      <button class="btn wide" data-act="take" data-risky="0">Take safe · ${sel.side ? `${money(SIDE_PAY)} if right` : `pays ${sel.pay.map(money).join(' / ')}`}</button>
+      <button class="btn primary wide" data-act="take" data-risky="1">Take risky · ${sel.side ? `${money(SIDE_PAY * RISKY)} or lose ${money(SIDE_PAY)}` : `${money(sel.pay[0] * RISKY)} if it wins`}</button>
+    </div>` : '';
+  return `<h2>${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
+    <p class="sub">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · next ${upNext}` : ''}. Safe pays for 1st, 2nd or 3rd. Risky pays 1.5× but only for a win</p>
+    <div class="picks">${rows}</div>${actions}`;
 }
 
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || !state) return;
-  const m = Number(b.dataset.m);
   switch (b.dataset.act) {
-    case 'pick': pick = m; render(); break;
-    case 'less': stake -= 10; render(); break;
-    case 'more': stake += 10; render(); break;
-    case 'bet': send({ type: 'bet', m: pick ?? state.players[me].bet?.m, stake }); break;
+    case 'select': pick = ['yes', 'no'].includes(b.dataset.key) ? b.dataset.key : Number(b.dataset.key); render(); break;
+    case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; break;
     case 'play': send({ type: 'play', i: Number(b.dataset.i) }); break;
-    case 'start': case 'go': case 'next': case 'reveal': send({ type: b.dataset.act }); break;
+    case 'start': case 'next': case 'reveal': send({ type: b.dataset.act }); break;
   }
 });
 

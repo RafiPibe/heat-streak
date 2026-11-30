@@ -6,8 +6,10 @@ export const ROUNDS = 3; // rounds per race
 export const RACES = 5;
 export const BASE_CARDS = 8;
 export const HAND = 3;
-export const PAYOUT = 4; // a winning bet pays stake × 4 in profit
-export const START_COINS = 100;
+export const BETS_EACH = 2; // betting cards per player per race, drafted in snake order
+export const TIERS = [[10, 7, 3], [7, 5, 2], [5, 3, 1]]; // a mascot's 3 betting cards, paid for 1st/2nd/3rd
+export const RISKY = 1.5; // risky mascot card: 1.5 × the 1st-place amount, only if it wins
+export const SIDE_PAY = 5; // Yes/No: safe pays 5 if right; risky pays 7.5 if right, loses 5 if wrong
 export const MAX_PLAYERS = 6;
 export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10]]; // [row, col]
 
@@ -32,7 +34,29 @@ const GLOBALS = [
 ];
 export const DECK = [...MASCOTS.flatMap((_, m) => FACES.map((f) => ({ kind: 'move', ...f, m }))), ...GLOBALS];
 
-const HOST_ONLY = ['start', 'go', 'reveal', 'tick', 'next'];
+// One side bet is drawn per race; players can take its Yes card or its No card.
+export const SIDE_BETS = [
+  ...MASCOTS.map((m, i) => ({ k: 'out', m: i, text: `${m.name} gets knocked out` })),
+  { k: 'dnf', text: 'A mascot runs off the track' },
+  { k: 'early', text: 'The race ends before round 3' },
+  { k: 'nofinish', text: 'Nobody crosses the finish line' },
+  { k: 'cut2', text: 'Two or more mascots miss the first checkpoint' },
+  { k: 'edge', text: 'Pickles or Chili wins' },
+];
+
+export function sideBetTrue(s) {
+  const b = s.side;
+  switch (b.k) {
+    case 'out': return !!s.mascots[b.m].out;
+    case 'dnf': return s.mascots.some((x) => x.out?.kind === 'dnf');
+    case 'early': return s.round < ROUNDS;
+    case 'nofinish': return s.mascots[s.winner].col < FINISH;
+    case 'cut2': return s.cut1 >= 2;
+    case 'edge': return s.winner === 0 || s.winner === MASCOTS.length - 1;
+  }
+}
+
+const HOST_ONLY = ['start', 'reveal', 'tick', 'next'];
 
 export function cardText(c) {
   if (c.kind === 'all') return `+${c.n}`;
@@ -43,7 +67,7 @@ export function cardText(c) {
 }
 
 export function newRoom(code, hostId, name) {
-  const s = { code, hostId, phase: 'lobby', race: 0, round: 0, players: {}, mascots: [], base: [], pile: [], step: 0, winner: null, placing: null, last: null, outSeq: 0 };
+  const s = { code, hostId, phase: 'lobby', race: 0, round: 0, players: {}, order: [], mascots: [], base: [], pile: [], step: 0, winner: null, placing: null, last: null, outSeq: 0, side: null, cut1: 0, taken: [], draft: [], pick: 0 };
   s.mascots = freshMascots();
   return apply(s, { type: 'join', id: hostId, name });
 }
@@ -56,25 +80,30 @@ export function apply(prev, msg, rng = Math.random) {
     case 'join': {
       const name = String(msg.name ?? '').trim().slice(0, 16);
       if (!p && name && Object.keys(s.players).length < MAX_PLAYERS) {
-        s.players[msg.id] = { name, coins: START_COINS, bet: null, hand: [], played: null, delta: 0 };
+        s.players[msg.id] = { name, money: 0, bets: [], hand: [], played: null, delta: 0 };
+        s.order.push(msg.id); // seating order, clockwise
       }
       break;
     }
     case 'start':
       if (s.phase !== 'lobby' && s.phase !== 'over') break;
-      for (const q of Object.values(s.players)) q.coins = START_COINS;
+      for (const q of Object.values(s.players)) q.money = 0;
       s.race = 0;
       newRace(s, rng);
       break;
-    case 'bet': {
-      if (s.phase !== 'betting' || !p) break;
-      const stake = Math.floor(Number(msg.stake) / 10) * 10;
-      p.bet = MASCOTS[msg.m] && stake >= 10 && stake <= p.coins ? { m: msg.m, stake } : null;
+    case 'take': {
+      // msg.card is a mascot index (takes its best card left) or 'yes' / 'no'
+      if (s.phase !== 'drafting' || s.draft[s.pick] !== msg.id) break;
+      const card = takeable(s, msg.card);
+      if (!card || (card.side && p.bets.some((b) => b.side))) break; // one side of the side bet per player
+      const bet = { ...card, risky: !!msg.risky };
+      p.bets.push(bet);
+      s.taken.push(bet.id);
+      s.pick += 1;
+      s.last = `${p.name} took ${betText(bet)}`;
+      if (s.pick >= s.draft.length) newRound(s, rng);
       break;
     }
-    case 'go':
-      if (s.phase === 'betting') newRound(s, rng);
-      break;
     case 'play': {
       if (s.phase !== 'playing' || !p || p.played || !p.hand[msg.i]) break;
       p.played = p.hand[msg.i];
@@ -106,15 +135,47 @@ const freshMascots = () => MASCOTS.map((_, i) => ({ row: i, col: 0, facing: 1, t
 function newRace(s, rng) {
   s.race += 1;
   s.round = 0;
-  s.phase = 'betting';
+  s.phase = 'drafting';
   s.mascots = freshMascots();
+  s.side = SIDE_BETS[Math.floor(rng() * SIDE_BETS.length)];
   s.base = draw(BASE_CARDS, rng);
+  s.cut1 = 0;
+  s.taken = [];
+  s.pick = 0;
+  // Snake draft: clockwise from this race's first player, then back, so the first player also picks last.
+  const ids = s.order.filter((id) => s.players[id]);
+  const start = (s.race - 1) % ids.length;
+  const round = [...ids.slice(start), ...ids.slice(0, start)];
+  s.draft = Array.from({ length: BETS_EACH }, (_, i) => (i % 2 ? [...round].reverse() : round)).flat();
   s.pile = [];
   s.step = 0;
   s.winner = null;
   s.placing = null;
   s.last = null;
-  for (const q of Object.values(s.players)) Object.assign(q, { bet: null, hand: [], played: null, delta: 0 });
+  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: [], played: null, delta: 0 });
+}
+
+// The best card still on the table for a mascot, or the Yes / No card.
+export function takeable(s, card) {
+  if (card === 'yes' || card === 'no') return s.taken.includes(card) ? null : { id: card, side: card };
+  if (!MASCOTS[card]) return null;
+  const tier = TIERS.findIndex((_, t) => !s.taken.includes(`${card}-${t}`));
+  return tier < 0 ? null : { id: `${card}-${tier}`, m: card, pay: TIERS[tier] };
+}
+
+export function betText(b) {
+  const how = b.risky ? 'risky' : 'safe';
+  return b.side ? `${b.side === 'yes' ? 'Yes' : 'No'} (${how})` : `${MASCOTS[b.m].name} ${b.pay.join('/')} (${how})`;
+}
+
+export function betPayout(s, b) {
+  if (b.side) {
+    const right = (b.side === 'yes') === sideBetTrue(s);
+    return right ? (b.risky ? SIDE_PAY * RISKY : SIDE_PAY) : (b.risky ? -SIDE_PAY : 0);
+  }
+  const place = s.placing.indexOf(b.m);
+  if (b.risky) return place === 0 ? b.pay[0] * RISKY : 0;
+  return b.pay[place] ?? 0;
 }
 
 function newRound(s, rng) {
@@ -139,6 +200,7 @@ function endRound(s, rng) {
   // If nobody made the line, the furthest mascot(s) survive so the race always goes on.
   const line = Math.min(CHECKPOINTS[s.round - 1], Math.max(...running.map((x) => x.col)));
   const cut = running.filter((x) => x.col < line);
+  if (s.round === 1) s.cut1 = cut.length;
   s.outSeq += 1;
   for (const x of cut) x.out = { kind: 'cut', at: s.outSeq };
   s.last = cut.length
@@ -223,10 +285,11 @@ function finishRace(s, rng) {
   });
   s.placing = order;
   s.winner = order[0];
+  s.yes = sideBetTrue(s);
   for (const q of Object.values(s.players)) {
-    if (!q.bet) continue;
-    q.delta = q.bet.m === s.winner ? q.bet.stake * PAYOUT : -q.bet.stake;
-    q.coins += q.delta;
+    for (const b of q.bets) b.won = betPayout(s, b);
+    q.delta = q.bets.reduce((sum, b) => sum + b.won, 0);
+    q.money += q.delta;
   }
   s.phase = 'results';
 }

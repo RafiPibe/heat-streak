@@ -1,6 +1,6 @@
 // Run: node game.test.mjs
 import assert from 'node:assert/strict';
-import { apply, newRoom, playCard, START_COINS, RACES, ROUNDS, PAYOUT, FINISH } from './game.js';
+import { apply, newRoom, playCard, betPayout, RACES, ROUNDS, FINISH } from './game.js';
 
 const H = 'host', G = 'guest';
 const board = (...mascots) => ({ mascots: mascots.map(([row, col, extra]) => ({ row, col, facing: 1, tripped: false, out: null, ...extra })), outSeq: 0, winner: null });
@@ -68,37 +68,77 @@ b = board([0, FINISH - 1]);
 playCard(b, { kind: 'move', m: 0, n: 3 });
 assert.equal(b.winner, 0);
 
-// Full flow: guests can't run host actions, cards get played, rounds end at checkpoints, bets pay 4:1
+// Every drafter in turn takes the first mascot with cards left, safe
+const draftAll = (t) => { while (t.phase === 'drafting') {
+  const m = [0, 1, 2, 3, 4].find((i) => !t.taken.includes(`${i}-2`));
+  t = apply(t, { type: 'take', id: t.draft[t.pick], card: m, risky: false });
+} return t; };
+
+// Snake draft: clockwise, then back, so the first player picks last; the first player rotates each race
+const C = 'third';
 let s = newRoom('ABCD', H, 'Rafi');
 s = apply(s, { type: 'join', id: G, name: 'Sam' });
+s = apply(s, { type: 'join', id: C, name: 'Kai' });
 assert.equal(apply(s, { type: 'start', id: G }), s);
 s = apply(s, { type: 'start', id: H });
-s = apply(s, { type: 'bet', id: H, m: 0, stake: 30 });
-assert.equal(apply(s, { type: 'bet', id: G, m: 0, stake: 500 }).players[G].bet, null);
-s = apply(s, { type: 'go', id: H });
+assert.equal(s.phase, 'drafting');
+assert.deepEqual(s.draft, [H, G, C, C, G, H]);
+assert.ok(s.side.text);
+assert.equal(apply(s, { type: 'take', id: G, card: 4 }).pick, 0);
+
+// A mascot's cards go best first; nobody holds both Yes and No
+s = apply(s, { type: 'take', id: H, card: 4, risky: true });
+s = apply(s, { type: 'take', id: G, card: 4 });
+assert.deepEqual(s.players[H].bets[0].pay, [10, 7, 3]);
+assert.deepEqual(s.players[G].bets[0].pay, [7, 5, 2]);
+s = apply(s, { type: 'take', id: C, card: 'yes' });
+assert.equal(apply(s, { type: 'take', id: C, card: 'no' }).pick, 3);
+assert.equal(apply(s, { type: 'take', id: C, card: 'yes' }).pick, 3); // already taken
+s = apply(s, { type: 'take', id: C, card: 4 });
+assert.deepEqual(s.players[C].bets[1].pay, [5, 3, 1]);
+assert.equal(apply(s, { type: 'take', id: G, card: 4 }).pick, 4); // Chili is out of cards
+s = apply(s, { type: 'take', id: G, card: 'no', risky: true });
+s = apply(s, { type: 'take', id: H, card: 0 });
 assert.equal(s.phase, 'playing');
 assert.equal(s.players[H].hand.length, 3);
-s = apply(s, { type: 'play', id: H, i: 0 });
-assert.equal(s.phase, 'playing');
-s = apply(s, { type: 'play', id: G, i: 2 });
-assert.equal(s.phase, 'revealing');
-assert.equal(s.pile.length, 10);
+
+// Payouts: safe pays by place, risky 1.5x only for a win, Yes/No safe 5 / risky 7.5 or −5
+{
+  const r = { placing: [4, 0, 1, 2, 3], winner: 4, mascots: s.mascots, side: { k: 'edge' }, round: 2, cut1: 0 };
+  const card = (m, risky, pay = [10, 7, 3]) => ({ m, pay, risky });
+  assert.equal(betPayout(r, card(4, false)), 10);
+  assert.equal(betPayout(r, card(4, true)), 15);
+  assert.equal(betPayout(r, card(0, false)), 7);
+  assert.equal(betPayout(r, card(0, true)), 0);
+  assert.equal(betPayout(r, card(1, false)), 3);
+  assert.equal(betPayout(r, card(2, false)), 0);
+  assert.equal(betPayout(r, { side: 'yes', risky: true }), 7.5); // Chili won, so "Pickles or Chili wins" is true
+  assert.equal(betPayout(r, { side: 'no', risky: false }), 0);
+  assert.equal(betPayout(r, { side: 'no', risky: true }), -5);
+}
 
 const runRace = (t) => { let guard = 0; while (t.phase !== 'results') {
-  t = t.phase === 'playing' ? apply(t, { type: 'reveal', id: H }) : apply(t, { type: 'tick', id: H });
+  if (t.phase === 'drafting') t = draftAll(t);
+  else t = t.phase === 'playing' ? apply(t, { type: 'reveal', id: H }) : apply(t, { type: 'tick', id: H });
   assert.ok(++guard < 500);
 } return t; };
 s = runRace(s);
 assert.ok(s.round <= ROUNDS);
 assert.equal(s.placing.length, 5);
 assert.equal(s.placing[0], s.winner);
-assert.equal(s.players[H].delta, s.winner === 0 ? 30 * PAYOUT : -30);
-assert.equal(s.players[H].coins, START_COINS + s.players[H].delta);
+for (const id of [H, G, C]) {
+  const p = s.players[id];
+  assert.equal(p.delta, p.bets.reduce((sum, b) => sum + betPayout(s, b), 0));
+  assert.equal(p.money, p.delta);
+}
 // Anyone still running beats anyone who is out
 const firstOut = s.placing.findIndex((i) => s.mascots[i].out);
 if (firstOut > 0) assert.ok(s.placing.slice(firstOut).every((i) => s.mascots[i].out));
 
-for (let r = 1; r < RACES; r++) { s = apply(s, { type: 'next', id: H }); s = apply(s, { type: 'go', id: H }); s = runRace(s); }
+s = apply(s, { type: 'next', id: H });
+assert.deepEqual(s.draft, [G, C, H, H, C, G]);
+s = runRace(s);
+for (let r = 2; r < RACES; r++) { s = apply(s, { type: 'next', id: H }); s = runRace(s); }
 s = apply(s, { type: 'next', id: H });
 assert.equal(s.phase, 'over');
 
@@ -106,7 +146,7 @@ assert.equal(s.phase, 'over');
 const wins = [0, 0, 0, 0, 0];
 let t = apply(newRoom('SIMS', H, 'Sim'), { type: 'start', id: H });
 for (let i = 0; i < 3000; i++) {
-  t = runRace(apply(t, { type: 'go', id: H }));
+  t = runRace(t);
   wins[t.winner]++;
   t = apply({ ...t, race: 0 }, { type: 'next', id: H });
 }
@@ -116,7 +156,7 @@ console.log('ok');
 
 // Checkpoint: behind the line is out, but if nobody made it the leader survives
 {
-  let c = apply(apply(newRoom('CHEK', H, 'a'), { type: 'start', id: H }), { type: 'go', id: H });
+  let c = draftAll(apply(newRoom('CHEK', H, 'a'), { type: 'start', id: H }));
   c = apply(c, { type: 'reveal', id: H });
   c.pile = []; c.step = 0;
   c.mascots.forEach((x, i) => { x.col = [5, 3, 1, 4, 0][i]; });
