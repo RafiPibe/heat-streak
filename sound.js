@@ -63,6 +63,7 @@ export const sfx = {
   drumroll: (dur) => {
     for (let t = 0; t < dur; t += 0.045) noise(0.05, { freq: 1800 + Math.random() * 600, vol: 0.05 + 0.3 * (t / dur), at: t });
   },
+  count: (go) => tone(go ? 1320 : 660, go ? 0.45 : 0.22, { type: 'square', vol: 0.1 }),
   crash: () => {
     noise(1.4, { freq: 6000, vol: 0.35 });
     tone(90, 0.5, { type: 'triangle', vol: 0.3, to: 45 });

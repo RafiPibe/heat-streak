@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, SIDE_PAY, riskyPays, takeable } from './game.js';
+import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, riskyPays, takeable } from './game.js';
 import { sfx, isMuted, setMuted } from './sound.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
@@ -143,6 +143,7 @@ async function present(next) {
   render(next);
   shown = next;
   if (prev && next.phase === 'drafting' && (prev.phase !== 'drafting' || prev.race !== next.race)) await raceIntro(next);
+  if (prev && prev.phase === 'drafting' && next.phase === 'playing' && prev.race === next.race) await countdown(next);
   if (prev) sounds(prev, next, card);
 }
 
@@ -150,7 +151,8 @@ async function present(next) {
 async function raceIntro(s) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const slots = [...document.querySelectorAll('.row8 > .rc')];
-  slots.forEach((el) => (el.style.visibility = 'hidden'));
+  const sideSlot = document.querySelector('.row8 > .side-slot');
+  [...slots, sideSlot].forEach((el) => el && (el.style.visibility = 'hidden'));
   const layer = document.createElement('div');
   layer.className = 'overlay intro'; // blocks clicks until the intro is done
   layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small>
@@ -169,6 +171,14 @@ async function raceIntro(s) {
     if (slots[k]) slots[k].style.visibility = '';
   }
   slots.forEach((el) => (el.style.visibility = ''));
+  // Then the side bet, with its own drum roll.
+  banner.innerHTML = `<small>Side bet</small><h2>The side bet is…</h2><p>Yes or no, three cards each</p>`;
+  banner.animate([{ transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }, { transform: 'translateY(-30vh) scale(0.76) rotate(1deg)' }], { duration: 300, fill: 'forwards' });
+  sfx.drumroll(1.6);
+  await wait(1700);
+  sfx.crash();
+  await flyCard(null, { target: sideSlot, hold: 1200, scrim: false, html: `<div class="sticky big-side"><small>The side bet is</small><b>${s.side.text}</b></div>` });
+  if (sideSlot) sideSlot.style.visibility = '';
   const first = s.draft[0];
   banner.innerHTML = `<small>Betting cards</small><h2>It's time for the gamblers to bet!</h2>
     <p>${first === me ? 'You pick first' : `${esc(s.players[first]?.name ?? 'Someone')} picks first`}</p>`;
@@ -179,17 +189,40 @@ async function raceIntro(s) {
   layer.remove();
 }
 
+// Draft done: drum roll, then 3, 2, 1, go.
+async function countdown(s) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = document.createElement('div');
+  layer.className = 'overlay intro';
+  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small><h2>The race is about to start</h2><p>Bets are in</p></div>`;
+  document.body.append(layer);
+  const [scrim, banner] = layer.children;
+  scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
+  banner.animate([{ transform: 'scale(0.6) rotate(5deg)', opacity: 0 }, { transform: 'scale(1) rotate(-1deg)', opacity: 1 }], { duration: 400, easing: 'ease-out', fill: 'forwards' });
+  sfx.drumroll(1.8);
+  await wait(1900);
+  for (const n of ['3', '2', '1', 'Go!']) {
+    banner.innerHTML = `<h2 class="count">${n}</h2>`;
+    sfx.count(n === 'Go!');
+    if (n === 'Go!') sfx.crash();
+    banner.animate([{ transform: 'scale(1.5) rotate(-6deg)', opacity: 0.4 }, { transform: 'scale(1) rotate(-1deg)', opacity: 1 }], { duration: 300, easing: 'ease-out', fill: 'forwards' });
+    await wait(750);
+  }
+  await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).finished;
+  layer.remove();
+}
+
 const flippedCard = (a, b) => (b.step > 0 && ['revealing', 'results'].includes(b.phase)
   && !(a && a.race === b.race && a.round === b.round && a.step === b.step) ? b.pile[b.step - 1] : null);
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function flyCard(c, { target, hold = 560, scrim: dim = true } = {}) {
+async function flyCard(c, { target, hold = 560, scrim: dim = true, html } = {}) {
   sfx.flip();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || !document.getElementById('stage')) return;
   const layer = document.createElement('div');
   layer.className = 'overlay';
-  layer.innerHTML = `<div class="scrim"${dim ? '' : ' hidden'}></div>${raceCard(c, 'disabled tabindex="-1"', 'big')}`;
+  layer.innerHTML = `<div class="scrim"${dim ? '' : ' hidden'}></div>${html ?? raceCard(c, 'disabled tabindex="-1"', 'big')}`;
   document.body.append(layer);
   const [scrim, el] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: 'forwards' });
@@ -291,7 +324,7 @@ function raceCard(c, attrs = '', cls = '') {
 function betCard(b, cls = '') {
   if (b.side) {
     return `<div class="bc side ${cls}${b.risky ? ' risky' : ''}"><span class="who">Side bet</span><b>${b.side === 'yes' ? 'Yes' : 'No'}</b>
-      <span class="kind">${b.risky ? `Risky · ${money(SIDE_PAY * RISKY)} or −${money(SIDE_PAY)}` : `Safe · ${money(SIDE_PAY)}`}</span>${b.won != null ? won(b.won) : ''}</div>`;
+      <span class="kind">${b.risky ? `Risky · ${money(b.pay * RISKY)} or −${money(b.pay)}` : `Safe · ${money(b.pay)}`}</span>${b.won != null ? won(b.won) : ''}</div>`;
   }
   const pays = b.risky ? riskyPays(b.pay) : b.pay;
   return `<div class="bc ${cls}${b.risky ? ' risky' : ''}" style="--m:${MASCOTS[b.m].color}"><span class="who">${face(b.m)}${MASCOTS[b.m].name}</span>
@@ -477,23 +510,25 @@ function market(s) {
   const mine = turn === me;
   const hasSide = s.players[me]?.bets.some((b) => b.side);
   const upNext = s.draft.slice(s.pick + 1, s.pick + 4).map((id) => esc(s.players[id]?.name ?? '')).join(', ');
+  // Each kind of card sits as a little pile, so you can see how many are left.
   const cards = [...MASCOTS.map((_, i) => i), 'yes', 'no'].map((key) => {
     const c = takeable(s, key);
     const side = key === 'yes' || key === 'no';
+    const left = TIERS.length - s.taken.filter((id) => id.startsWith(`${key}-`)).length;
     const disabled = !mine || !c || (side && hasSide);
-    const inner = side
-      ? `<span class="who">Side bet</span><b>${key === 'yes' ? 'Yes' : 'No'}</b><span class="kind">${money(SIDE_PAY)}</span>`
-      : `<span class="who">${face(key)}${MASCOTS[key].name}</span><b class="num">${c ? c.pay.join(' / ') : 'Gone'}</b>
-         <span class="kind">${TIERS.length - s.taken.filter((id) => id.startsWith(`${key}-`)).length} left</span>`;
-    return `<button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${MASCOTS[key].color}`}" data-act="select" data-key="${key}" aria-pressed="${pick === key}" ${disabled ? 'disabled' : ''}>${inner}</button>`;
+    const pays = !c ? 'Gone' : side ? money(c.pay) : c.pay.join(' / ');
+    const inner = `<span class="who">${side ? 'Side bet' : `${face(key)}${MASCOTS[key].name}`}</span>
+      ${side ? `<b>${key === 'yes' ? 'Yes' : 'No'}</b>` : ''}<b class="num pays">${pays}</b><span class="kind">${left} left</span>`;
+    return `<div class="pile-of" data-left="${left}">${'<i></i>'.repeat(Math.max(0, left - 1))}
+      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${MASCOTS[key].color}`}" data-act="select" data-key="${key}" aria-pressed="${pick === key}" ${disabled ? 'disabled' : ''}>${inner}</button></div>`;
   }).join('');
   const sel = mine && pick != null ? takeable(s, pick) : null;
   return `<h2 class="title">${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
     <p class="muted">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · then ${upNext}` : ''}</p>
     <div class="market">${cards}</div>
     ${sel ? `<div class="takes">
-      <button class="btn wide" data-act="take" data-risky="0">Safe · ${sel.side ? `${money(SIDE_PAY)} if right` : sel.pay.map(money).join(' / ')}</button>
-      <button class="btn primary wide" data-act="take" data-risky="1">Risky · ${sel.side ? `${money(SIDE_PAY * RISKY)} or −${money(SIDE_PAY)}` : riskyPays(sel.pay).map(money).join(' / ')}</button>
+      <button class="btn wide" data-act="take" data-risky="0">Safe · ${sel.side ? `${money(sel.pay)} if right` : sel.pay.map(money).join(' / ')}</button>
+      <button class="btn primary wide" data-act="take" data-risky="1">Risky · ${sel.side ? `${money(sel.pay * RISKY)} or −${money(sel.pay)}` : riskyPays(sel.pay).map(money).join(' / ')}</button>
     </div>` : `<p class="muted">${mine ? 'Tap a card, then take it safe or risky' : 'Risky pays double for a win, a little more for 2nd and nothing for 3rd'}</p>`}`;
 }
 
@@ -510,10 +545,10 @@ function corner(s, p) {
     ? p.bets.map((b) => betCard(b)).join('')
     : `<div class="bc empty">${s.phase === 'drafting' ? 'Your betting cards land here' : 'No bets this race'}</div>`;
   return `
-    ${s.phase === 'drafting' ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small')).join('')}</div></div>` : ''}
+    ${s.phase === 'drafting' ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small')).join('')}<div class="sticky side-slot"><small>The side bet is</small><b>${s.side.text}</b></div></div></div>` : ''}
     <div class="group"><h3>Your betting cards</h3><div class="bets">${bets}</div></div>
     ${hand}
-    ${s.side && !['over', 'results'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${s.side.text}</b></div>` : ''}
+    ${s.side && !['over', 'results', 'drafting'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${s.side.text}</b></div>` : ''}
     <div class="wallet"><h3>${esc(p.name)}${isHost() ? ' · host' : ''}</h3><span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span>
       ${s.phase === 'results' && p.bets.length ? won(p.delta) : ''}</div>`;
 }

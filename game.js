@@ -11,7 +11,7 @@ export const TIERS = [[10, 7, 3], [7, 5, 2], [5, 3, 1]]; // a mascot's 3 betting
 export const RISKY = 2; // risky Yes/No pays 2× if right
 // Risky mascot card: 2× for 1st, +2 on the 2nd-place amount, nothing for 3rd.
 export const riskyPays = (pay) => [pay[0] * 2, pay[1] + 2, 0];
-export const SIDE_PAY = 5; // Yes/No: safe pays 5 if right; risky pays 7.5 if right, loses 5 if wrong
+export const SIDE_TIERS = [5, 4, 3]; // three Yes and three No cards, best first: safe pays this if right; risky pays 2× or loses it
 export const MAX_PLAYERS = 6;
 export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10]]; // [row, col]
 
@@ -179,7 +179,10 @@ function newRace(s, rng) {
 
 // The best card still on the table for a mascot, or the Yes / No card.
 export function takeable(s, card) {
-  if (card === 'yes' || card === 'no') return s.taken.includes(card) ? null : { id: card, side: card };
+  if (card === 'yes' || card === 'no') {
+    const tier = SIDE_TIERS.findIndex((_, t) => !s.taken.includes(`${card}-${t}`));
+    return tier < 0 ? null : { id: `${card}-${tier}`, side: card, pay: SIDE_TIERS[tier] };
+  }
   if (!MASCOTS[card]) return null;
   const tier = TIERS.findIndex((_, t) => !s.taken.includes(`${card}-${t}`));
   return tier < 0 ? null : { id: `${card}-${tier}`, m: card, pay: TIERS[tier] };
@@ -187,13 +190,13 @@ export function takeable(s, card) {
 
 export function betText(b) {
   const how = b.risky ? 'risky' : 'safe';
-  return b.side ? `${b.side === 'yes' ? 'Yes' : 'No'} (${how})` : `${MASCOTS[b.m].name} ${b.pay.join('/')} (${how})`;
+  return b.side ? `${b.side === 'yes' ? 'Yes' : 'No'} $${b.pay} (${how})` : `${MASCOTS[b.m].name} ${b.pay.join('/')} (${how})`;
 }
 
 export function betPayout(s, b) {
   if (b.side) {
     const right = (b.side === 'yes') === sideBetTrue(s);
-    return right ? (b.risky ? SIDE_PAY * RISKY : SIDE_PAY) : (b.risky ? -SIDE_PAY : 0);
+    return right ? (b.risky ? b.pay * RISKY : b.pay) : (b.risky ? -b.pay : 0);
   }
   const place = s.placing.indexOf(b.m);
   return (b.risky ? riskyPays(b.pay) : b.pay)[place] ?? 0;

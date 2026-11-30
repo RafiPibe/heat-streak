@@ -113,9 +113,26 @@ assert.equal(s.players[H].hand.length, 3);
   assert.equal(betPayout(r, card(1, true)), 0);
   assert.equal(betPayout(r, card(1, false)), 3);
   assert.equal(betPayout(r, card(2, false)), 0);
-  assert.equal(betPayout(r, { side: "yes", risky: true }), 10); // Chili won, so "Pickles or Chili wins" is true
-  assert.equal(betPayout(r, { side: 'no', risky: false }), 0);
-  assert.equal(betPayout(r, { side: 'no', risky: true }), -5);
+  assert.equal(betPayout(r, { side: 'yes', pay: 5, risky: true }), 10); // Chili won, so "Pickles or Chili wins" is true
+  assert.equal(betPayout(r, { side: 'yes', pay: 3, risky: false }), 3);
+  assert.equal(betPayout(r, { side: 'no', pay: 5, risky: false }), 0);
+  assert.equal(betPayout(r, { side: 'no', pay: 4, risky: true }), -4);
+}
+
+// Three Yes and three No cards, best first, still one side card per player
+{
+  let y = newRoom('SIDE', H, 'a');
+  for (const [id, n] of [[G, 'b'], [C, 'c'], ['d', 'd']]) y = apply(y, { type: 'join', id, name: n });
+  y = apply(y, { type: 'start', id: H });
+  const pays = [];
+  for (let k = 0; k < 4; k++) {
+    const id = y.draft[y.pick];
+    y = apply(y, { type: 'take', id, card: 'yes' });
+    pays.push(y.players[id].bets.at(-1)?.pay);
+  }
+  assert.deepEqual(pays, [5, 4, 3, undefined]); // the fourth taker finds none left
+  assert.equal(y.pick, 3);
+  console.log('side tiers ok');
 }
 
 const runRace = (t) => { let guard = 0; while (t.phase !== 'results') {
