@@ -519,3 +519,8 @@ h2, h3 { margin: 0; font-weight: 600; }
 .seg button[aria-pressed='true'] { background: var(--accent); font-weight: 600; }
 .seg button:disabled { cursor: default; }
 .seg button:disabled:not([aria-pressed='true']) { color: var(--paper-muted); }
+
+/* One hand per race: pass to save your cards; the card already in the pile sits apart from the rest */
+.hand .btn.pass { align-self: center; rotate: 0deg; margin-left: 8px; }
+.hand .rc.in-pile { margin-right: 16px; box-shadow: 3px 3px 0 var(--drop), 0 0 0 3px var(--accent); }
+.hand .rc:disabled:not(.in-pile) { opacity: 0.75; }

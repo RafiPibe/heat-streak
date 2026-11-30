@@ -122,9 +122,12 @@ export function apply(prev, msg, rng = Math.random) {
       if (s.pick >= s.draft.length) newRound(s, rng);
       break;
     }
-    case 'play': {
-      if (s.phase !== 'playing' || !p || p.played || !p.hand[msg.i]) break;
-      p.played = p.hand[msg.i];
+    case 'play': // msg.i picks a card from the hand; no msg.i means pass and keep the cards for later
+    case 'pass': {
+      if (s.phase !== 'playing' || !p || p.played) break;
+      if (msg.type === 'play' && !p.hand[msg.i]) break;
+      // The hand lasts the whole race: a played card is gone for good.
+      p.played = msg.type === 'play' ? p.hand.splice(msg.i, 1)[0] : 'pass';
       if (Object.values(s.players).every((q) => q.played)) startReveal(s, rng);
       break;
     }
@@ -227,11 +230,16 @@ function newRound(s, rng) {
   s.phase = 'playing';
   s.pile = [];
   s.step = 0;
-  for (const q of Object.values(s.players)) Object.assign(q, { hand: s.round > 1 || !q.hand.length ? draw(HAND, rng, rulesOf(s)) : q.hand, played: null });
+  // No new cards after the draft: whatever is left in the hand is all you get this race. An empty hand sits the round out.
+  for (const q of Object.values(s.players)) {
+    if (s.round === 1 && !q.hand.length) q.hand = draw(HAND, rng, rulesOf(s)); // joined after the deal
+    q.played = q.hand.length ? null : 'pass';
+  }
+  if (Object.values(s.players).every((q) => q.played)) startReveal(s, rng); // nobody has a card left to add
 }
 
 function startReveal(s, rng) {
-  const played = Object.values(s.players).flatMap((q) => (q.played ? [q.played] : []));
+  const played = Object.values(s.players).flatMap((q) => (q.played && q.played !== 'pass' ? [q.played] : []));
   s.pile = shuffle([...s.base, ...played], rng);
   s.step = 0;
   s.phase = 'revealing';

@@ -305,3 +305,28 @@ console.log('ok');
   assert.equal(apply(h, { type: 'next', id: H }).phase, 'over'); // 3 races
   console.log('house rules ok');
 }
+
+// One hand per race: played cards are gone, no refills, passing keeps your cards, an empty hand sits out
+{
+  let k = apply(newRoom('HAND', H, 'a'), { type: 'join', id: G, name: 'b' });
+  k = draftAll(apply(k, { type: 'start', id: H }));
+  const start = [...k.players[H].hand];
+  k = apply(k, { type: 'play', id: H, i: 1 });
+  k = apply(k, { type: 'pass', id: G });
+  assert.equal(k.phase, 'revealing');
+  assert.equal(k.pile.length, 9); // 8 race cards + Rafi's; Sam passed
+  assert.deepEqual(k.players[H].hand, [start[0], start[2]]);
+  assert.equal(k.players[G].hand.length, 3);
+  const toNextRound = (t) => { while (t.phase === 'revealing') { t.mascots.forEach((x) => { x.col = 8; x.out = null; x.done = null; }); t = apply(t, { type: 'tick', id: H }); } return t; };
+  k = toNextRound(k);
+  assert.equal(k.round, 2);
+  assert.deepEqual(k.players[H].hand, [start[0], start[2]]); // nothing dealt for round 2
+  k = apply(k, { type: 'play', id: H, i: 0 });
+  k = apply(k, { type: 'play', id: H, i: 0 }); // already played this round
+  assert.equal(k.players[H].hand.length, 1);
+  k = apply(k, { type: 'play', id: G, i: 0 });
+  k = toNextRound(k);
+  k = apply(k, { type: 'play', id: H, i: 0 });
+  assert.equal(k.players[H].hand.length, 0);
+  console.log('one hand per race ok');
+}

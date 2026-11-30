@@ -498,7 +498,7 @@ function seats(s) {
     const away = presenceReady && !online.has(id);
     const status = away ? 'Offline'
       : s.phase === 'drafting' && s.draft[s.pick] === id ? 'Picking'
-      : s.phase === 'playing' ? (p.played ? 'Card in' : 'Choosing') : id === s.hostId ? 'Host' : '';
+      : s.phase === 'playing' ? (p.played === 'pass' ? 'Passed' : p.played ? 'Card in' : 'Choosing') : id === s.hostId ? 'Host' : '';
     return `<div class="seat${away ? ' away' : ''}">
       <div class="who"><span class="name">${esc(p.name)}</span>${status ? `<span class="status">${status}</span>` : ''}
         <span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}${s.phase === 'results' && p.delta ? ` ${won(p.delta)}` : ''}</span></div>
@@ -521,7 +521,7 @@ function stage(s) {
     case 'drafting': return market(s);
     case 'playing': {
       const waiting = Object.values(s.players).filter((q) => !q.played).length;
-      return `<div class="deal">${pile(s.base.length)}<div><h2>Slip a card in</h2><p class="muted">${s.base.length} race cards are face down. Everyone adds one from their hand, then the pile gets shuffled</p></div></div>
+      return `<div class="deal">${pile(s.base.length)}<div><h2>Slip a card in</h2><p class="muted">${s.base.length} race cards are face down. Everyone adds a card from their hand or passes, then the pile gets shuffled</p></div></div>
         ${host && waiting ? `<button class="btn wide" data-act="reveal">Reveal now · ${waiting} still choosing</button>` : ''}`;
     }
     case 'revealing': {
@@ -592,14 +592,21 @@ function market(s) {
 
 // Your corner of the table: your bets, your hand, the side bet and your money.
 function corner(s, p) {
+  // One hand for the whole race: what you play is gone, nothing is dealt after the draft.
   let hand = '';
+  const cards = (attrs) => p.hand.map((c, i) => raceCard(c, attrs(i))).join('');
+  const left = `${p.hand.length} card${p.hand.length === 1 ? '' : 's'} left for this race`;
   if (s.phase === 'playing' && !p.played) {
-    hand = `<div class="group"><h3>Your hand · pick one for the pile</h3><div class="hand">${p.hand.map((c, i) => raceCard(c, `data-act="play" data-i="${i}"`)).join('')}</div></div>`;
+    hand = `<div class="group"><h3>Your hand · play one, or pass and save them · ${left}</h3>
+      <div class="hand">${cards((i) => `data-act="play" data-i="${i}"`)}<button class="btn pass" data-act="pass">Pass this round</button></div></div>`;
   } else if (s.phase === 'drafting' && p.hand.length) {
-    hand = `<div class="group"><h3>Your hand · you'll slip one in after the bets</h3><div class="hand">${p.hand.map((c) => raceCard(c, 'disabled')).join('')}</div></div>`;
+    hand = `<div class="group"><h3>Your hand for the whole race · one card per round at most, no refills</h3><div class="hand">${cards(() => 'disabled')}</div></div>`;
   } else if (p.played && (s.phase === 'playing' || s.phase === 'revealing')) {
     const waiting = Object.values(s.players).filter((q) => !q.played).length;
-    hand = `<div class="group"><h3>${s.phase === 'playing' && waiting ? `Your card is in · waiting for ${waiting}` : 'Your card is in the pile'}</h3><div class="hand">${raceCard(p.played, 'disabled')}</div></div>`;
+    const passed = p.played === 'pass';
+    const title = passed ? (p.hand.length ? 'You passed this round' : 'No cards left, you sit this round out')
+      : s.phase === 'playing' && waiting ? `Your card is in · waiting for ${waiting}` : 'Your card is in the pile';
+    hand = `<div class="group"><h3>${title}</h3><div class="hand">${passed ? '' : raceCard(p.played, 'disabled', 'in-pile')}${cards(() => 'disabled')}</div></div>`;
   }
   const bets = p.bets.length
     ? p.bets.map((b) => betCard(b)).join('')
@@ -622,6 +629,7 @@ app.addEventListener('click', (e) => {
     case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; closeChoice(); break;
     case 'close': pick = null; closeChoice(); break;
     case 'play': send({ type: 'play', i: Number(b.dataset.i) }); break;
+    case 'pass': send({ type: 'pass' }); break;
     case 'rule': {
       const opts = RULE_OPTIONS[b.dataset.key];
       send({ type: 'rules', key: b.dataset.key, value: opts.find((v) => String(v) === b.dataset.value) });
