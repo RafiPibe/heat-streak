@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, SIDE_PAY, takeable, betText } from './game.js';
+import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, SIDE_PAY, riskyPays, takeable, betText } from './game.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
 const sb = createClient('https://qwkosdxnppljktjxxpfl.supabase.co', 'sb_publishable_W2vGXzb33zrbITWtevgaQw_RRhh1Vil', {
@@ -283,10 +283,10 @@ function draftPanel(s) {
   const sel = mine && pick != null ? takeable(s, pick) : null;
   const actions = sel ? `<div class="stack">
       <button class="btn wide" data-act="take" data-risky="0">Take safe · ${sel.side ? `${money(SIDE_PAY)} if right` : `pays ${sel.pay.map(money).join(' / ')}`}</button>
-      <button class="btn primary wide" data-act="take" data-risky="1">Take risky · ${sel.side ? `${money(SIDE_PAY * RISKY)} or lose ${money(SIDE_PAY)}` : `${money(sel.pay[0] * RISKY)} if it wins`}</button>
+      <button class="btn primary wide" data-act="take" data-risky="1">Take risky · ${sel.side ? `${money(SIDE_PAY * RISKY)} or lose ${money(SIDE_PAY)}` : `pays ${riskyPays(sel.pay).map(money).join(' / ')}`}</button>
     </div>` : '';
   return `<h2>${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
-    <p class="sub">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · next ${upNext}` : ''}. Safe pays for 1st, 2nd or 3rd. Risky pays 1.5× but only for a win</p>
+    <p class="sub">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · next ${upNext}` : ''}. Risky pays double for a win, a bit more for 2nd, nothing for 3rd</p>
     <div class="picks">${rows}</div>${actions}`;
 }
 

@@ -8,7 +8,9 @@ export const BASE_CARDS = 8;
 export const HAND = 3;
 export const BETS_EACH = 2; // betting cards per player per race, drafted in snake order
 export const TIERS = [[10, 7, 3], [7, 5, 2], [5, 3, 1]]; // a mascot's 3 betting cards, paid for 1st/2nd/3rd
-export const RISKY = 1.5; // risky mascot card: 1.5 × the 1st-place amount, only if it wins
+export const RISKY = 2; // risky Yes/No pays 2× if right
+// Risky mascot card: 2× for 1st, +2 on the 2nd-place amount, nothing for 3rd.
+export const riskyPays = (pay) => [pay[0] * 2, pay[1] + 2, 0];
 export const SIDE_PAY = 5; // Yes/No: safe pays 5 if right; risky pays 7.5 if right, loses 5 if wrong
 export const MAX_PLAYERS = 6;
 export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10]]; // [row, col]
@@ -174,8 +176,7 @@ export function betPayout(s, b) {
     return right ? (b.risky ? SIDE_PAY * RISKY : SIDE_PAY) : (b.risky ? -SIDE_PAY : 0);
   }
   const place = s.placing.indexOf(b.m);
-  if (b.risky) return place === 0 ? b.pay[0] * RISKY : 0;
-  return b.pay[place] ?? 0;
+  return (b.risky ? riskyPays(b.pay) : b.pay)[place] ?? 0;
 }
 
 function newRound(s, rng) {

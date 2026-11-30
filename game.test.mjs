@@ -102,17 +102,18 @@ s = apply(s, { type: 'take', id: H, card: 0 });
 assert.equal(s.phase, 'playing');
 assert.equal(s.players[H].hand.length, 3);
 
-// Payouts: safe pays by place, risky 1.5x only for a win, Yes/No safe 5 / risky 7.5 or −5
+// Payouts: safe pays by place; risky pays 2x for 1st, +2 for 2nd, 0 for 3rd; Yes/No safe 5 / risky 10 or −5
 {
   const r = { placing: [4, 0, 1, 2, 3], winner: 4, mascots: s.mascots, side: { k: 'edge' }, round: 2, cut1: 0 };
   const card = (m, risky, pay = [10, 7, 3]) => ({ m, pay, risky });
   assert.equal(betPayout(r, card(4, false)), 10);
-  assert.equal(betPayout(r, card(4, true)), 15);
+  assert.equal(betPayout(r, card(4, true)), 20);
   assert.equal(betPayout(r, card(0, false)), 7);
-  assert.equal(betPayout(r, card(0, true)), 0);
+  assert.equal(betPayout(r, card(0, true)), 9);
+  assert.equal(betPayout(r, card(1, true)), 0);
   assert.equal(betPayout(r, card(1, false)), 3);
   assert.equal(betPayout(r, card(2, false)), 0);
-  assert.equal(betPayout(r, { side: 'yes', risky: true }), 7.5); // Chili won, so "Pickles or Chili wins" is true
+  assert.equal(betPayout(r, { side: "yes", risky: true }), 10); // Chili won, so "Pickles or Chili wins" is true
   assert.equal(betPayout(r, { side: 'no', risky: false }), 0);
   assert.equal(betPayout(r, { side: 'no', risky: true }), -5);
 }
