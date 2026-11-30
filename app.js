@@ -142,7 +142,41 @@ async function present(next) {
   if (card) await flyCard(card);
   render(next);
   shown = next;
+  if (prev && next.phase === 'drafting' && (prev.phase !== 'drafting' || prev.race !== next.race)) await raceIntro(next);
   if (prev) sounds(prev, next, card);
+}
+
+// A new race: drum roll, the 8 race cards dealt into the row one by one, then the call to bet.
+async function raceIntro(s) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const slots = [...document.querySelectorAll('.row8 > .rc')];
+  slots.forEach((el) => (el.style.visibility = 'hidden'));
+  const layer = document.createElement('div');
+  layer.className = 'overlay intro'; // blocks clicks until the intro is done
+  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small>
+    <h2>${s.race === 1 ? 'The game is about to begin' : 'The next race is about to begin'}</h2><p>Here are the mascots' moves</p></div>`;
+  document.body.append(layer);
+  const [scrim, banner] = layer.children;
+  scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
+  banner.animate([{ transform: 'scale(0.6) rotate(-6deg)', opacity: 0 }, { transform: 'scale(1) rotate(-2deg)', opacity: 1 }], { duration: 420, easing: 'ease-out', fill: 'forwards' });
+  sfx.drumroll(2.2);
+  await wait(2300);
+  sfx.crash();
+  document.getElementById('corner')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  await banner.animate([{ transform: 'scale(1) rotate(-2deg)' }, { transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }], { duration: 400, easing: 'ease-in-out', fill: 'forwards' }).finished;
+  for (const [k, c] of s.base.entries()) {
+    await flyCard(c, { target: slots[k], hold: 260, scrim: false });
+    if (slots[k]) slots[k].style.visibility = '';
+  }
+  slots.forEach((el) => (el.style.visibility = ''));
+  const first = s.draft[0];
+  banner.innerHTML = `<small>Betting cards</small><h2>It's time for the gamblers to bet!</h2>
+    <p>${first === me ? 'You pick first' : `${esc(s.players[first]?.name ?? 'Someone')} picks first`}</p>`;
+  sfx.win();
+  await banner.animate([{ transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }, { transform: 'scale(1.06) rotate(1deg)' }, { transform: 'scale(1) rotate(1deg)' }], { duration: 480, easing: 'ease-out', fill: 'forwards' }).finished;
+  await wait(1700);
+  await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).finished;
+  layer.remove();
 }
 
 const flippedCard = (a, b) => (b.step > 0 && ['revealing', 'results'].includes(b.phase)
@@ -150,12 +184,12 @@ const flippedCard = (a, b) => (b.step > 0 && ['revealing', 'results'].includes(b
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function flyCard(c) {
+async function flyCard(c, { target, hold = 560, scrim: dim = true } = {}) {
   sfx.flip();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || !document.getElementById('stage')) return;
   const layer = document.createElement('div');
   layer.className = 'overlay';
-  layer.innerHTML = `<div class="scrim"></div>${raceCard(c, 'disabled tabindex="-1"', 'big')}`;
+  layer.innerHTML = `<div class="scrim"${dim ? '' : ' hidden'}></div>${raceCard(c, 'disabled tabindex="-1"', 'big')}`;
   document.body.append(layer);
   const [scrim, el] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: 'forwards' });
@@ -164,9 +198,9 @@ async function flyCard(c) {
     { transform: 'scale(1.08) rotate(-1deg)', opacity: 1, offset: 0.7 },
     { transform: 'scale(1) rotate(-3deg)', opacity: 1 },
   ], { duration: 340, easing: 'ease-out', fill: 'forwards' }).finished;
-  await wait(560);
+  await wait(hold);
   // Put it down on the dealer spot, where the last flipped card (or the face-down one) sits.
-  const target = document.querySelector('#stage .rc.flipped') ?? document.querySelector('#stage .pile');
+  target ??= document.querySelector('#stage .rc.flipped') ?? document.querySelector('#stage .pile');
   const r = el.getBoundingClientRect();
   const t = target?.getBoundingClientRect();
   const dx = t ? t.left + t.width / 2 - (r.left + r.width / 2) : 0;

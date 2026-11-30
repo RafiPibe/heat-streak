@@ -59,4 +59,12 @@ export const sfx = {
   turn: () => { tone(880, 0.1, { vol: 0.14 }); tone(1320, 0.14, { vol: 0.14, at: 0.1 }); },
   coin: () => { tone(1250, 0.08, { type: 'square', vol: 0.06 }); tone(1650, 0.16, { type: 'square', vol: 0.06, at: 0.08 }); },
   click: () => tone(700, 0.04, { type: 'triangle', vol: 0.06 }),
+  // Snare roll that swells, hits about every 45 ms.
+  drumroll: (dur) => {
+    for (let t = 0; t < dur; t += 0.045) noise(0.05, { freq: 1800 + Math.random() * 600, vol: 0.05 + 0.3 * (t / dur), at: t });
+  },
+  crash: () => {
+    noise(1.4, { freq: 6000, vol: 0.35 });
+    tone(90, 0.5, { type: 'triangle', vol: 0.3, to: 45 });
+  },
 };

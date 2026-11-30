@@ -415,3 +415,20 @@ h2, h3 { margin: 0; font-weight: 600; }
 .rc.small .who { font-size: 12px; gap: 4px; }
 .rc.small .who .face { width: 18px; height: 18px; }
 .rc.small .act { font-size: 18px; }
+
+/* Race intro: a sign held up over the table */
+.overlay.intro { pointer-events: auto; }
+.banner {
+  position: relative;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 24px 32px 28px;
+  border: 3px solid var(--ink);
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 8px 8px 0 var(--drop);
+}
+.banner small { display: block; color: var(--paper-muted); font-weight: 500; font-size: 15px; }
+.banner h2 { font-size: clamp(32px, 5vw, 52px); line-height: 1; margin: 6px 0 10px; }
+.banner p { margin: 0; font-size: 20px; color: var(--bad-ink); font-weight: 500; }
