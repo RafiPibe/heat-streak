@@ -86,9 +86,9 @@ async function dispatch(msg) {
 
 function raceClock() {
   const racing = isHost() && state?.phase === 'revealing';
-  // Room for the card to pop up, get put down, and the mascot to move before the next flip.
-  if (racing && !timer) timer = setInterval(() => dispatch({ type: 'tick', id: me }), 2400);
-  if (!racing && timer) { clearInterval(timer); timer = null; }
+  // The first flip waits for everyone's countdown, then there's room for each card to pop up and land.
+  if (racing && !timer) timer = setTimeout(() => { timer = setInterval(() => dispatch({ type: 'tick', id: me }), 2400); }, 5800);
+  if (!racing && timer) { clearTimeout(timer); clearInterval(timer); timer = null; }
 }
 
 // The host skips whoever dropped out, and if the host drops, the next player still here takes over.
@@ -121,6 +121,7 @@ async function leave() {
   setTimeout(() => {
     sb.removeChannel(channel);
     clearInterval(pilot);
+    clearTimeout(timer);
     clearInterval(timer);
     channel = timer = pilot = state = shown = null;
     history.replaceState(null, '', location.pathname);
@@ -143,7 +144,7 @@ async function present(next) {
   render(next);
   shown = next;
   if (prev && next.phase === 'drafting' && (prev.phase !== 'drafting' || prev.race !== next.race)) await raceIntro(next);
-  if (prev && prev.phase === 'drafting' && next.phase === 'playing' && prev.race === next.race) await countdown(next);
+  if (prev && prev.phase === 'playing' && next.phase === 'revealing') await countdown(next);
   if (prev) sounds(prev, next, card);
 }
 
@@ -189,12 +190,13 @@ async function raceIntro(s) {
   layer.remove();
 }
 
-// Draft done: drum roll, then 3, 2, 1, go.
+// Everyone has slipped a card in: drum roll, then 3, 2, 1, go.
+const roundTitle = (s) => (s.round === 1 ? "The race is about to start" : `Round ${s.round} is about to start`);
 async function countdown(s) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const layer = document.createElement('div');
   layer.className = 'overlay intro';
-  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small><h2>The race is about to start</h2><p>Bets are in</p></div>`;
+  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small><h2>${roundTitle(s)}</h2><p>All the cards are in the pile</p></div>`;
   document.body.append(layer);
   const [scrim, banner] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
