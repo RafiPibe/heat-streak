@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, MAX_PLAYERS, RULE_OPTIONS, rulesOf, TIERS, RISKY, ORD, riskyPays, takeable, byPlace } from './game.js';
+import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, MAX_PLAYERS, RULE_OPTIONS, rulesOf, TIERS, RISKY, ORD, riskyPays, takeable, byPlace, betText } from './game.js';
 import { sfx, isMuted, setMuted } from './sound.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
@@ -146,6 +146,49 @@ async function present(next) {
   if (prev && next.phase === 'drafting' && (prev.phase !== 'drafting' || prev.race !== next.race)) await raceIntro(next);
   if (prev && prev.phase === 'playing' && next.phase === 'revealing') await countdown(next);
   if (prev) sounds(prev, next, card);
+  if (prev && prev.phase !== 'results' && next.phase === 'results') await payoutOverlay(next);
+}
+
+// End of a race: your own result, with confetti for a win and an aww for a loss. Tap or wait to dismiss.
+async function payoutOverlay(s) {
+  const p = s.players[me];
+  if (!p?.bets.length) return;
+  await wait(1400); // let the last move and the winner fanfare land first
+  const up = p.delta > 0, down = p.delta < 0;
+  const layer = document.createElement('div');
+  layer.className = 'overlay intro payout';
+  layer.innerHTML = `<div class="scrim"></div><div class="banner ${up ? 'up' : down ? 'down' : ''}">
+    <small>Race ${s.race} of ${rulesOf(s).races} · ${MASCOTS[s.winner].name} won</small>
+    <h2>${up ? `You've won ${money(p.delta)}!` : down ? `You've lost ${money(-p.delta)}` : 'You broke even'}</h2>
+    <p>${p.bets.map((b) => `${betText(b)}: ${b.won > 0 ? '+' : ''}${money(b.won)}`).join(' · ')}</p>
+    <p class="tap">Tap anywhere to carry on</p></div>`;
+  document.body.append(layer);
+  const [scrim, banner] = layer.children;
+  scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, fill: 'forwards' });
+  banner.animate([{ transform: 'scale(0.5) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1.08) rotate(1deg)', opacity: 1, offset: 0.7 }, { transform: 'scale(1) rotate(-1deg)', opacity: 1 }], { duration: 420, easing: 'ease-out', fill: 'forwards' });
+  if (up) { sfx.confetti(); confetti(layer); } else if (down) sfx.aww();
+  await Promise.race([wait(4200), new Promise((r) => layer.addEventListener('click', r, { once: true }))]);
+  await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished;
+  layer.remove();
+}
+
+// Paper confetti in the mascots' colours, tossed up and fluttering down.
+function confetti(layer) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const colors = [...MASCOTS.map((m) => m.color), '#f6ecd6', '#ff8a5b'];
+  for (let i = 0; i < 140; i++) {
+    const bit = document.createElement('i');
+    bit.className = 'confetti';
+    bit.style.background = colors[i % colors.length];
+    bit.style.left = `${Math.random() * 100}vw`;
+    layer.append(bit);
+    const drift = (Math.random() - 0.5) * 240;
+    const spin = (Math.random() - 0.5) * 1440;
+    bit.animate([
+      { transform: `translate(0, ${-20 - Math.random() * 30}vh) rotate(0deg)` },
+      { transform: `translate(${drift}px, ${105 + Math.random() * 10}vh) rotate(${spin}deg)` },
+    ], { duration: 2200 + Math.random() * 1800, delay: Math.random() * 500, easing: 'cubic-bezier(0.2, 0.6, 0.4, 1)', fill: 'forwards' });
+  }
 }
 
 // A new race: drum roll, the 8 race cards dealt into the row one by one, then the call to bet.
@@ -279,7 +322,6 @@ function sounds(a, b, card) {
   if (homes(b) > homes(a)) setTimeout(sfx.win, 500); // someone locked in a place
   if (b.phase === 'results' && a.phase !== 'results') {
     if (homes(b) === homes(a)) setTimeout(sfx.win, 600); // no double fanfare when the last place was just locked in
-    if (b.players[me]?.delta > 0) setTimeout(sfx.coin, 1500);
   }
   const myPick = (s) => s.phase === 'drafting' && s.draft[s.pick] === me;
   if (myPick(b) && !(myPick(a) && a.pick === b.pick)) sfx.turn();

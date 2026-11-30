@@ -524,3 +524,14 @@ h2, h3 { margin: 0; font-weight: 600; }
 .hand .btn.pass { align-self: center; rotate: 0deg; margin-left: 8px; }
 .hand .rc.in-pile { margin-right: 16px; box-shadow: 3px 3px 0 var(--drop), 0 0 0 3px var(--accent); }
 .hand .rc:disabled:not(.in-pile) { opacity: 0.75; }
+
+/* End-of-race result */
+.payout { cursor: pointer; overflow: hidden; }
+.payout .banner { z-index: 1; } /* confetti falls behind the result so it stays readable */
+.banner.up { background: #e9f8dc; }
+.banner.up h2 { color: var(--good-ink); }
+.banner.down { background: #fbe4dc; }
+.banner.down h2 { color: var(--bad-ink); }
+.banner .tap { margin-top: 12px; font-size: 14px; color: var(--paper-muted); }
+.banner p:not(.tap) { color: var(--ink); font-size: 16px; }
+.confetti { position: absolute; top: 0; width: 10px; height: 16px; border: 1.5px solid var(--ink); border-radius: 2px; pointer-events: none; }

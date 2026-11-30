@@ -63,6 +63,35 @@ export const sfx = {
   drumroll: (dur) => {
     for (let t = 0; t < dur; t += 0.045) noise(0.05, { freq: 1800 + Math.random() * 600, vol: 0.05 + 0.3 * (t / dur), at: t });
   },
+  // Party poppers: a few cracks, then a sparkle running up.
+  confetti: () => {
+    for (let i = 0; i < 4; i++) noise(0.07, { freq: 4500, vol: 0.35, at: i * 0.11 + Math.random() * 0.04 });
+    [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.18, { type: 'triangle', vol: 0.08, at: 0.35 + i * 0.07 }));
+  },
+  // A disappointed crowd: detuned voices sliding down through a soft filter.
+  aww: () => {
+    if (!ctx || muted) return;
+    const t = ctx.currentTime;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 1100;
+    f.connect(ctx.destination);
+    for (const [base, detune] of [[330, 0], [335, 7], [262, -5], [392, 4]]) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.detune.value = detune * 3;
+      o.frequency.setValueAtTime(base, t);
+      o.frequency.linearRampToValueAtTime(base * 1.06, t + 0.25);
+      o.frequency.exponentialRampToValueAtTime(base * 0.62, t + 1.2);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.045, t + 0.2);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+      o.connect(g).connect(f);
+      o.start(t);
+      o.stop(t + 1.35);
+    }
+  },
   count: (go) => tone(go ? 1320 : 660, go ? 0.45 : 0.22, { type: 'square', vol: 0.1 }),
   crash: () => {
     noise(1.4, { freq: 6000, vol: 0.35 });
