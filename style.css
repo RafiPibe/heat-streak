@@ -405,3 +405,13 @@ h2, h3 { margin: 0; font-weight: 600; }
   .rc.big { width: 200px; height: 280px; }
   .rc.big .act { font-size: 44px; }
 }
+
+/* The race's base cards, face up while everyone drafts bets */
+.race8 { flex-basis: 100%; }
+.row8 { display: flex; flex-wrap: wrap; gap: 10px; }
+.row8 > :nth-child(odd) { rotate: -2deg; }
+.row8 > :nth-child(even) { rotate: 1.5deg; }
+.rc.small { width: 84px; height: 116px; padding: 7px; border-top-width: 8px; border-radius: 10px; }
+.rc.small .who { font-size: 12px; gap: 4px; }
+.rc.small .who .face { width: 18px; height: 18px; }
+.rc.small .act { font-size: 18px; }

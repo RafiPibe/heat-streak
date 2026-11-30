@@ -476,6 +476,7 @@ function corner(s, p) {
     ? p.bets.map((b) => betCard(b)).join('')
     : `<div class="bc empty">${s.phase === 'drafting' ? 'Your betting cards land here' : 'No bets this race'}</div>`;
   return `
+    ${s.phase === 'drafting' ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small')).join('')}</div></div>` : ''}
     <div class="group"><h3>Your betting cards</h3><div class="bets">${bets}</div></div>
     ${hand}
     ${s.side && !['over', 'results'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${s.side.text}</b></div>` : ''}
