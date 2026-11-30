@@ -275,3 +275,33 @@ console.log('ok');
   assert.equal(f.winner, 3);
   console.log('race runs on after 1st ok');
 }
+
+// House rules: host only, between games only, valid values only, and each one changes play
+{
+  let h = apply(newRoom('RULE', H, 'a'), { type: 'join', id: G, name: 'b' });
+  assert.equal(apply(h, { type: 'rules', id: G, key: 'races', value: 3 }), h);
+  assert.equal(apply(h, { type: 'rules', id: H, key: 'races', value: 4 }).rules, undefined);
+  for (const [key, value] of [['edges', 'wrap'], ['trip', false], ['lines', false], ['globals', false], ['races', 3]]) h = apply(h, { type: 'rules', id: H, key, value });
+  assert.deepEqual(h.rules, { edges: 'wrap', trip: false, lines: false, globals: false, races: 3 });
+  h = apply(h, { type: 'start', id: H });
+  assert.equal(apply(h, { type: 'rules', id: H, key: 'races', value: 7 }).rules.races, 3); // locked once the game is on
+  assert.ok(!['dnf', 'cut2', 'out'].includes(h.side.k)); // impossible side bets left out
+  assert.ok([...h.base, ...h.players[H].hand].every((c) => c.kind !== 'all')); // no Everyone cards
+
+  const r = (rules, ...m) => ({ ...board(...m), rules });
+  let e = r({ edges: 'wrap' }, [0, 2]);
+  playCard(e, { kind: 'move', m: 0, n: 1, shift: -1 });
+  assert.deepEqual([e.mascots[0].row, e.mascots[0].out], [4, null]); // came round the other side
+  e = r({ edges: 'wall' }, [4, 2]);
+  playCard(e, { kind: 'move', m: 0, n: 1, shift: 1 });
+  assert.deepEqual([e.mascots[0].row, e.mascots[0].col, e.mascots[0].out], [4, 3, null]); // bounced off the rail
+  e = r({ trip: false }, [0, 2], [0, 4]);
+  playCard(e, { kind: 'move', m: 0, n: 3 });
+  assert.deepEqual([e.mascots[0].col, e.mascots[0].tripped], [3, false]);
+
+  h = runRace(h); // runRace drafts and plays through
+  assert.ok(h.mascots.every((x) => x.out == null)); // no lines, no wrap-offs: nobody gets knocked out
+  for (let k = 1; k < 3; k++) h = runRace(apply(h, { type: 'next', id: H }));
+  assert.equal(apply(h, { type: 'next', id: H }).phase, 'over'); // 3 races
+  console.log('house rules ok');
+}

@@ -495,3 +495,27 @@ h2, h3 { margin: 0; font-weight: 600; }
   .bc.big .strip { margin: -12px -12px 8px; }
   .bc.big .pays { font-size: 24px; }
 }
+
+/* House rules: a cream card of chunky switches in the lobby */
+.rules {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--drop);
+  rotate: 0.6deg;
+}
+.rules h3 { font-size: 18px; }
+.rule { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; }
+.rule-name { font-weight: 500; }
+.rule small { grid-column: 1 / -1; color: var(--paper-muted); font-size: 13px; }
+.seg { display: flex; border: 2px solid var(--ink); border-radius: 9px; overflow: hidden; }
+.seg button { min-width: 44px; height: 30px; padding: 0 10px; border: 0; background: #fffaf0; color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }
+.seg button + button { border-left: 2px solid var(--ink); }
+.seg button:hover:not(:disabled):not([aria-pressed='true']) { background: var(--cream-2); }
+.seg button[aria-pressed='true'] { background: var(--accent); font-weight: 600; }
+.seg button:disabled { cursor: default; }
+.seg button:disabled:not([aria-pressed='true']) { color: var(--paper-muted); }

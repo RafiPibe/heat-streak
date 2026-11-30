@@ -3,7 +3,18 @@ export const ROWS = 5;
 export const FINISH = 12; // columns 0..12, crossing 12 wins
 export const CHECKPOINTS = [4, 8]; // after round 1 and 2, anyone behind these columns is out (the leader always survives)
 export const ROUNDS = 3; // rounds per race
-export const RACES = 5;
+export const RACES = 5; // default; the house rules can change it
+
+// House rules the host can flip in the lobby.
+export const RULE_OPTIONS = {
+  edges: ['out', 'wall', 'wrap'], // off the side of the track: knocked out, bounce off the rail, or come round the other side
+  trip: [true, false], // does bumping into someone trip you
+  lines: [true, false], // checkpoint lines that knock out stragglers
+  globals: [true, false], // Everyone cards in the deck
+  races: [3, 5, 7],
+};
+export const DEFAULT_RULES = { edges: 'out', trip: true, lines: true, globals: true, races: RACES };
+export const rulesOf = (s) => ({ ...DEFAULT_RULES, ...s.rules });
 export const BASE_CARDS = 8;
 export const HAND = 3;
 export const START_MONEY = 10;
@@ -60,7 +71,7 @@ export function sideBetTrue(s) {
   }
 }
 
-const HOST_ONLY = ['start', 'reveal', 'tick', 'next', 'skip'];
+const HOST_ONLY = ['start', 'reveal', 'tick', 'next', 'skip', 'rules'];
 
 export function cardText(c) {
   if (c.kind === 'all') return `+${c.n}`;
@@ -89,6 +100,9 @@ export function apply(prev, msg, rng = Math.random) {
       }
       break;
     }
+    case 'rules': // only between games
+      if ((s.phase === 'lobby' || s.phase === 'over') && RULE_OPTIONS[msg.key]?.includes(msg.value)) s.rules = { ...rulesOf(s), [msg.key]: msg.value };
+      break;
     case 'start':
       if (s.phase !== 'lobby' && s.phase !== 'over') break;
       for (const q of Object.values(s.players)) q.money = START_MONEY;
@@ -146,7 +160,7 @@ export function apply(prev, msg, rng = Math.random) {
       break;
     case 'next':
       if (s.phase !== 'results') break;
-      if (s.race >= RACES) s.phase = 'over';
+      if (s.race >= rulesOf(s).races) s.phase = 'over';
       else newRace(s, rng);
       break;
   }
@@ -160,8 +174,11 @@ function newRace(s, rng) {
   s.round = 0;
   s.phase = 'drafting';
   s.mascots = freshMascots();
-  s.side = SIDE_BETS[Math.floor(rng() * SIDE_BETS.length)];
-  s.base = draw(BASE_CARDS, rng);
+  const r = rulesOf(s);
+  // Leave out side bets the house rules make impossible.
+  const sides = SIDE_BETS.filter((b) => !(b.k === 'dnf' && r.edges !== 'out') && !(b.k === 'cut2' && !r.lines) && !(b.k === 'out' && !r.lines && r.edges !== 'out'));
+  s.side = sides[Math.floor(rng() * sides.length)];
+  s.base = draw(BASE_CARDS, rng, r);
   s.cut1 = 0;
   s.fold = 0; // board columns folded away behind a passed line
   s.taken = [];
@@ -177,7 +194,7 @@ function newRace(s, rng) {
   s.placing = null;
   s.last = null;
   // The round 1 hand comes with the draft, so players can bet with it in mind.
-  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: draw(HAND, rng), played: null, delta: 0 });
+  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: draw(HAND, rng, r), played: null, delta: 0 });
 }
 
 // The best card still on the table for a mascot, or the Yes / No card.
@@ -210,7 +227,7 @@ function newRound(s, rng) {
   s.phase = 'playing';
   s.pile = [];
   s.step = 0;
-  for (const q of Object.values(s.players)) Object.assign(q, { hand: s.round > 1 || !q.hand.length ? draw(HAND, rng) : q.hand, played: null });
+  for (const q of Object.values(s.players)) Object.assign(q, { hand: s.round > 1 || !q.hand.length ? draw(HAND, rng, rulesOf(s)) : q.hand, played: null });
 }
 
 function startReveal(s, rng) {
@@ -223,6 +240,7 @@ function startReveal(s, rng) {
 
 function endRound(s, rng) {
   if (s.round >= ROUNDS) return finishRace(s, rng);
+  if (!rulesOf(s).lines) { s.last = `Round ${s.round} done`; return newRound(s, rng); }
   const running = s.mascots.filter(racing);
   // If nobody made the line, the furthest mascot(s) survive so the race always goes on.
   const line = Math.min(CHECKPOINTS[s.round - 1], Math.max(...running.map((x) => x.col)));
@@ -266,20 +284,32 @@ export function playCard(s, c) {
     if (next < 0) break;
     if (next >= FINISH) { x.col = FINISH; x.done = placed(s); s.last = `${name} crossed the line in ${ORD[x.done]}`; return; }
     const hit = occupant(s, x.row, next);
-    if (hit != null) { x.tripped = true; s.last = `${name} bumped into ${MASCOTS[hit].name} and tripped`; return; }
+    if (hit != null) return bump(s, x, hit);
     x.col = next;
   }
   if (!c.shift) return;
-  const row = x.row + c.shift;
+  let row = x.row + c.shift;
   if (row < 0 || row >= ROWS) {
-    s.outSeq += 1;
-    x.out = { kind: 'dnf', at: s.outSeq };
-    s.last = `${name} ran off the track`;
-    return;
+    const { edges } = rulesOf(s);
+    if (edges === 'wall') { s.last = `${name} bounced off the rail`; return; }
+    if (edges === 'wrap') row = (row + ROWS) % ROWS;
+    else {
+      s.outSeq += 1;
+      x.out = { kind: 'dnf', at: s.outSeq };
+      s.last = `${name} ran off the track`;
+      return;
+    }
   }
   const hit = occupant(s, row, x.col);
-  if (hit != null) { x.tripped = true; s.last = `${name} bumped into ${MASCOTS[hit].name} and tripped`; return; }
+  if (hit != null) return bump(s, x, hit);
   x.row = row;
+}
+
+function bump(s, x, hit) {
+  const name = MASCOTS[s.mascots.indexOf(x)].name;
+  if (!rulesOf(s).trip) { s.last = `${name} bumped into ${MASCOTS[hit].name}`; return; }
+  x.tripped = true;
+  s.last = `${name} bumped into ${MASCOTS[hit].name} and tripped`;
 }
 
 // Global moves can't win or trip anyone: mascots stop short of the line and right behind whoever is in the way.
@@ -337,7 +367,10 @@ function finishRace(s, rng) {
   s.phase = 'results';
 }
 
-const draw = (n, rng) => Array.from({ length: n }, () => ({ ...DECK[Math.floor(rng() * DECK.length)] }));
+const draw = (n, rng, r = DEFAULT_RULES) => {
+  const deck = r.globals ? DECK : DECK.filter((c) => c.kind !== 'all');
+  return Array.from({ length: n }, () => ({ ...deck[Math.floor(rng() * deck.length)] }));
+};
 
 function shuffle(a, rng) {
   for (let i = a.length - 1; i > 0; i--) {

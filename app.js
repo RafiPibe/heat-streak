@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, ORD, riskyPays, takeable, byPlace } from './game.js';
+import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, MAX_PLAYERS, RULE_OPTIONS, rulesOf, TIERS, RISKY, ORD, riskyPays, takeable, byPlace } from './game.js';
 import { sfx, isMuted, setMuted } from './sound.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
@@ -157,7 +157,7 @@ async function raceIntro(s) {
   [...slots, ...handSlots, sideSlot].forEach((el) => el && (el.style.visibility = 'hidden'));
   const layer = document.createElement('div');
   layer.className = 'overlay intro'; // blocks clicks until the intro is done
-  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small>
+  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${rulesOf(s).races}</small>
     <h2>${s.race === 1 ? 'The game is about to begin' : 'The next race is about to begin'}</h2><p>Here are the mascots' moves</p></div>`;
   document.body.append(layer);
   const [scrim, banner] = layer.children;
@@ -209,7 +209,7 @@ async function countdown(s) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const layer = document.createElement('div');
   layer.className = 'overlay intro';
-  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small><h2>${roundTitle(s)}</h2><p>All the cards are in the pile</p></div>`;
+  layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${rulesOf(s).races}</small><h2>${roundTitle(s)}</h2><p>All the cards are in the pile</p></div>`;
   document.body.append(layer);
   const [scrim, banner] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
@@ -307,10 +307,10 @@ function boardHTML() {
     </div></div>`;
 }
 
-function paintBoard(root, mascots, fold = 0) {
+function paintBoard(root, mascots, fold = 0, lines = true) {
   // Columns behind a passed line fold up out of the way.
   root.querySelectorAll('.tile').forEach((t) => t.classList.toggle('folded', +t.dataset.c < fold));
-  root.querySelectorAll('.line').forEach((l) => l.classList.toggle('passed', +l.dataset.c <= fold));
+  root.querySelectorAll('.line').forEach((l) => l.classList.toggle('passed', !lines || +l.dataset.c <= fold));
   mascots.forEach((x, i) => {
     const piece = root.querySelector(`[data-piece="${i}"]`);
     piece.style.setProperty('--r', x.row);
@@ -460,8 +460,8 @@ function render(s = state) {
   if (!document.getElementById('board')) return; // left the room
   if (pick != null && (s.phase !== 'drafting' || s.draft[s.pick] !== me || !takeable(s, pick))) pick = null; // selection only lives during your turn
   if (pick == null) closeChoice();
-  document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${RACES}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
-  paintBoard(document.getElementById('board'), s.mascots, s.fold);
+  document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${rulesOf(s).races}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
+  paintBoard(document.getElementById('board'), s.mascots, s.fold, rulesOf(s).lines);
   patch('ranks', s.phase === 'lobby' ? '' : ranks(s));
   document.getElementById('status').textContent =
     { lobby: 'Waiting to start', drafting: 'Drafting bets', playing: 'Choosing cards', revealing: `Card ${s.step} of ${s.pile.length}`, results: 'Finished', over: 'Game over' }[s.phase];
@@ -516,6 +516,7 @@ function stage(s) {
   switch (s.phase) {
     case 'lobby':
       return `<div class="sticky big"><small>Room code</small><b class="num">${s.code}</b>Send it to your friends, or click the code up top to copy the link</div>
+        ${houseRules(s, host)}
         ${host ? `<button class="btn primary wide" data-act="start">Start game</button>` : `<p class="muted">${hostName} starts the game</p>`}`;
     case 'drafting': return market(s);
     case 'playing': {
@@ -525,12 +526,12 @@ function stage(s) {
     }
     case 'revealing': {
       const c = s.pile[s.step - 1];
-      const line = CHECKPOINTS[s.round - 1];
+      const line = rulesOf(s).lines && CHECKPOINTS[s.round - 1];
       return `<div class="deal">${pile(s.pile.length - s.step)}${c ? raceCard(c, 'disabled', 'flipped') : '<span class="rc back flipped"></span>'}</div>
-        <p class="muted">${line ? `After this round, anyone behind line ${s.round} is out` : 'Last round. If nobody finishes, the furthest mascot wins'}</p>`;
+        <p class="muted">${line ? `After this round, anyone behind line ${s.round} is out` : s.round < ROUNDS ? `Round ${s.round} of ${ROUNDS}` : 'Last round. Whoever hasn’t finished is placed by distance'}</p>`;
     }
     case 'results': {
-      const last = s.race >= RACES;
+      const last = s.race >= rulesOf(s).races;
       return `<div class="winner" style="--m:${MASCOTS[s.winner].color}">${face(s.winner, 'face big')}<h2>${MASCOTS[s.winner].name} wins</h2></div>
         <ol class="placing">${s.placing.slice(1).map((i) => `<li>${face(i)}<span>${MASCOTS[i].name}</span><span class="muted">${statusOf(s.mascots[i])}</span></li>`).join('')}</ol>
         <div class="sticky">Side bet: ${s.side.text} · <b>${s.yes ? 'Yes' : 'No'}</b></div>
@@ -540,9 +541,27 @@ function stage(s) {
       const ranked = Object.values(s.players).sort((a, b) => b.money - a.money);
       return `<h2 class="title">${esc(ranked[0].name)} takes it</h2>
         <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol>
+        ${houseRules(s, host)}
         ${host ? `<button class="btn primary wide" data-act="start">Play again</button>` : `<p class="muted">${hostName} can start a new game</p>`}`;
     }
   }
+}
+
+// The host flips these in the lobby; everyone else sees what was picked.
+const RULE_TEXT = {
+  edges: { label: 'Off the track', out: ['Out', 'Running off the side knocks you out'], wall: ['Bounce', 'You bounce off the rail and stay in your row'], wrap: ['Wrap', 'You come round on the other side'] },
+  trip: { label: 'Bumps trip', true: ['On', 'Running into someone trips you'], false: ['Off', 'Running into someone just stops you'] },
+  lines: { label: 'Checkpoint lines', true: ['On', 'Stragglers behind a line are out'], false: ['Off', 'Nobody gets cut, the board never folds'] },
+  globals: { label: 'Everyone cards', true: ['On', 'Cards that move the whole pack'], false: ['Off', 'Only single-mascot cards'] },
+  races: { label: 'Races', 3: ['3', 'A quick game'], 5: ['5', 'The usual'], 7: ['7', 'A long night'] },
+};
+function houseRules(s, host) {
+  const r = rulesOf(s);
+  return `<div class="rules"><h3>House rules${host ? '' : ` · set by ${esc(s.players[s.hostId]?.name ?? 'the host')}`}</h3>
+    ${Object.entries(RULE_OPTIONS).map(([key, opts]) => `<div class="rule"><span class="rule-name">${RULE_TEXT[key].label}</span>
+      <span class="seg">${opts.map((v) => `<button data-act="rule" data-key="${key}" data-value="${v}" aria-pressed="${r[key] === v}" ${host ? '' : 'disabled'}>${RULE_TEXT[key][v][0]}</button>`).join('')}</span>
+      <small>${RULE_TEXT[key][r[key]][1]}</small></div>`).join('')}
+  </div>`;
 }
 
 const pile = (n) => `<div class="pile" title="${n} cards left"><i></i><i></i><i></i><span class="num">${n}</span></div>`;
@@ -603,6 +622,11 @@ app.addEventListener('click', (e) => {
     case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; closeChoice(); break;
     case 'close': pick = null; closeChoice(); break;
     case 'play': send({ type: 'play', i: Number(b.dataset.i) }); break;
+    case 'rule': {
+      const opts = RULE_OPTIONS[b.dataset.key];
+      send({ type: 'rules', key: b.dataset.key, value: opts.find((v) => String(v) === b.dataset.value) });
+      break;
+    }
     case 'start': case 'next': case 'reveal': send({ type: b.dataset.act }); break;
   }
 });
