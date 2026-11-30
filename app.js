@@ -153,7 +153,8 @@ async function raceIntro(s) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const slots = [...document.querySelectorAll('.row8 > .rc')];
   const sideSlot = document.querySelector('.row8 > .side-slot');
-  [...slots, sideSlot].forEach((el) => el && (el.style.visibility = 'hidden'));
+  const handSlots = [...document.querySelectorAll('#corner .hand > .rc')];
+  [...slots, ...handSlots, sideSlot].forEach((el) => el && (el.style.visibility = 'hidden'));
   const layer = document.createElement('div');
   layer.className = 'overlay intro'; // blocks clicks until the intro is done
   layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${RACES}</small>
@@ -172,6 +173,18 @@ async function raceIntro(s) {
     if (slots[k]) slots[k].style.visibility = '';
   }
   slots.forEach((el) => (el.style.visibility = ''));
+  // Then each player is dealt their own hand.
+  const hand = s.players[me]?.hand ?? [];
+  if (hand.length) {
+    banner.innerHTML = `<small>Your hand</small><h2>Here's your hand</h2><p>You'll slip one into the pile after the bets</p>`;
+    banner.animate([{ transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }, { transform: 'translateY(-30vh) scale(0.76) rotate(2deg)' }], { duration: 300, fill: 'forwards' });
+    await wait(500);
+    for (const [k, c] of hand.entries()) {
+      await flyCard(c, { target: handSlots[k], hold: 380, scrim: false });
+      if (handSlots[k]) handSlots[k].style.visibility = '';
+    }
+  }
+  handSlots.forEach((el) => (el.style.visibility = ''));
   // Then the side bet, with its own drum roll.
   banner.innerHTML = `<small>Side bet</small><h2>The side bet is…</h2><p>Yes or no, three cards each</p>`;
   banner.animate([{ transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }, { transform: 'translateY(-30vh) scale(0.76) rotate(1deg)' }], { duration: 300, fill: 'forwards' });
