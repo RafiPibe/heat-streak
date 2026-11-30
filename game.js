@@ -6,6 +6,7 @@ export const ROUNDS = 3; // rounds per race
 export const RACES = 5;
 export const BASE_CARDS = 8;
 export const HAND = 3;
+export const START_MONEY = 10;
 export const BETS_EACH = 2; // betting cards per player per race, drafted in snake order
 export const TIERS = [[10, 7, 3], [7, 5, 2], [5, 3, 1]]; // a mascot's 3 betting cards, paid for 1st/2nd/3rd
 export const RISKY = 2; // risky Yes/No pays 2× if right
@@ -82,14 +83,14 @@ export function apply(prev, msg, rng = Math.random) {
     case 'join': {
       const name = String(msg.name ?? '').trim().slice(0, 16);
       if (!p && name && Object.keys(s.players).length < MAX_PLAYERS) {
-        s.players[msg.id] = { name, money: 0, bets: [], hand: [], played: null, delta: 0 };
+        s.players[msg.id] = { name, money: START_MONEY, bets: [], hand: [], played: null, delta: 0 };
         s.order.push(msg.id); // seating order, clockwise
       }
       break;
     }
     case 'start':
       if (s.phase !== 'lobby' && s.phase !== 'over') break;
-      for (const q of Object.values(s.players)) q.money = 0;
+      for (const q of Object.values(s.players)) q.money = START_MONEY;
       s.race = 0;
       newRace(s, rng);
       break;

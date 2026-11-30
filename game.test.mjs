@@ -1,6 +1,6 @@
 // Run: node game.test.mjs
 import assert from 'node:assert/strict';
-import { apply, newRoom, playCard, betPayout, RACES, ROUNDS, FINISH } from './game.js';
+import { apply, newRoom, playCard, betPayout, RACES, ROUNDS, FINISH, START_MONEY } from './game.js';
 
 const H = 'host', G = 'guest';
 const board = (...mascots) => ({ mascots: mascots.map(([row, col, extra]) => ({ row, col, facing: 1, tripped: false, out: null, ...extra })), outSeq: 0, winner: null });
@@ -147,7 +147,7 @@ assert.equal(s.placing[0], s.winner);
 for (const id of [H, G, C]) {
   const p = s.players[id];
   assert.equal(p.delta, p.bets.reduce((sum, b) => sum + betPayout(s, b), 0));
-  assert.equal(p.money, p.delta);
+  assert.equal(p.money, START_MONEY + p.delta);
 }
 // Anyone still running beats anyone who is out
 const firstOut = s.placing.findIndex((i) => s.mascots[i].out);
