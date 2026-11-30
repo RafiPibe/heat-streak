@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, SIDE_PAY, riskyPays, takeable } from './game.js';
+import { sfx, isMuted, setMuted } from './sound.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
 const sb = createClient('https://qwkosdxnppljktjxxpfl.supabase.co', 'sb_publishable_W2vGXzb33zrbITWtevgaQw_RRhh1Vil', {
@@ -15,11 +16,17 @@ const store = {
 const me = store.get('hs-id') ?? crypto.randomUUID();
 store.set('hs-id', me);
 
-let state = null;
+let state = null; // latest game state
+let shown = null; // the state currently on screen; lags behind while a card animation plays
+let queue = Promise.resolve();
 let channel = null;
 let timer = null;
+let pilot = null;
+let online = new Set(); // player ids with an open tab, from realtime presence
+let presenceReady = false;
+const offSince = {};
+const GRACE = 10000; // how long someone can be gone (a refresh, a blip) before the game moves on without them
 let pick = null; // betting card selected in the draft: a mascot index, 'yes' or 'no'
-let pickRound = 0;
 
 const isHost = () => state?.hostId === me;
 const money = (n) => `${n < 0 ? '−' : ''}$${Math.abs(n) % 1 ? Math.abs(n).toFixed(1) : Math.abs(n)}`;
@@ -41,13 +48,25 @@ async function enter(code, name, create) {
   store.set('hs-name', name);
   history.replaceState(null, '', `#${code}`);
   renderRoomShell();
-  render();
+  shown = state;
+  render(state);
 
-  channel = sb.channel(`heat-streak:${code}`, { config: { broadcast: { self: false } } });
+  channel = sb.channel(`heat-streak:${code}`, { config: { broadcast: { self: false }, presence: { key: me } } });
   channel
-    .on('broadcast', { event: 'state' }, ({ payload }) => { if (!isHost()) { state = payload; render(); } })
+    // Only the host broadcasts state, and that includes a new host taking over, so take every one.
+    .on('broadcast', { event: 'state' }, ({ payload }) => show(payload))
     .on('broadcast', { event: 'intent' }, ({ payload }) => { if (isHost()) dispatch(payload); })
-    .subscribe((status) => { if (status === 'SUBSCRIBED') send({ type: 'join', name }); });
+    .on('presence', { event: 'sync' }, () => {
+      online = new Set(Object.keys(channel.presenceState()));
+      presenceReady = true;
+      if (shown) render(shown);
+    })
+    .subscribe((status) => {
+      if (status !== 'SUBSCRIBED') return;
+      channel.track({ at: Date.now() });
+      send({ type: 'join', name });
+    });
+  pilot = setInterval(autopilot, 2000);
 }
 
 function send(msg) {
@@ -58,18 +77,129 @@ function send(msg) {
 
 // Host only: apply, show, share, save. Always rebroadcast so a fresh joiner gets the current state.
 async function dispatch(msg) {
-  state = apply(state, msg);
-  render();
-  channel.send({ type: 'broadcast', event: 'state', payload: state });
-  raceClock();
-  const { error } = await sb.from('rooms').update({ state, updated_at: new Date().toISOString() }).eq('code', state.code);
+  const next = apply(state, msg);
+  show(next);
+  channel.send({ type: 'broadcast', event: 'state', payload: next });
+  const { error } = await sb.from('rooms').update({ state: next, updated_at: new Date().toISOString() }).eq('code', next.code);
   if (error) console.error('save failed', error);
 }
 
 function raceClock() {
-  const racing = isHost() && state.phase === 'revealing';
-  if (racing && !timer) timer = setInterval(() => dispatch({ type: 'tick', id: me }), 1400);
+  const racing = isHost() && state?.phase === 'revealing';
+  // Room for the card to pop up, get put down, and the mascot to move before the next flip.
+  if (racing && !timer) timer = setInterval(() => dispatch({ type: 'tick', id: me }), 2400);
   if (!racing && timer) { clearInterval(timer); timer = null; }
+}
+
+// The host skips whoever dropped out, and if the host drops, the next player still here takes over.
+function autopilot() {
+  const s = state;
+  if (!s || !channel || !presenceReady) return;
+  const now = Date.now();
+  for (const id of s.order) {
+    if (online.has(id)) delete offSince[id];
+    else offSince[id] ??= now;
+  }
+  const gone = (id) => id !== me && offSince[id] != null && now - offSince[id] > GRACE;
+  if (!isHost()) {
+    const next = s.order.find((id) => id === me || !gone(id));
+    if (gone(s.hostId) && next === me) {
+      state = { ...s, hostId: me, last: `${s.players[me]?.name ?? 'Someone'} is hosting now` };
+      dispatch({ type: 'sync', id: me });
+    }
+    return;
+  }
+  if (s.phase === 'drafting' && gone(s.draft[s.pick])) dispatch({ type: 'skip', id: me });
+  if (s.phase === 'playing' && Object.entries(s.players).some(([id]) => gone(id))
+    && Object.entries(s.players).every(([id, q]) => q.played || gone(id))) dispatch({ type: 'reveal', id: me });
+}
+
+async function leave() {
+  if (!confirm('Leave this game? Your betting cards for this race are dropped.')) return;
+  send({ type: 'leave' });
+  await channel.untrack();
+  setTimeout(() => {
+    sb.removeChannel(channel);
+    clearInterval(pilot);
+    clearInterval(timer);
+    channel = timer = pilot = state = shown = null;
+    history.replaceState(null, '', location.pathname);
+    renderHome();
+  }, 300); // let the leave message go out first
+}
+
+// ---------- showing a new state: card pop-up, then put down, then the board moves ----------
+
+function show(next) {
+  state = next;
+  raceClock();
+  queue = queue.then(() => present(next)).catch(console.error);
+}
+
+async function present(next) {
+  const prev = shown;
+  const card = flippedCard(prev, next);
+  if (card) await flyCard(card);
+  render(next);
+  shown = next;
+  if (prev) sounds(prev, next, card);
+}
+
+const flippedCard = (a, b) => (b.step > 0 && ['revealing', 'results'].includes(b.phase)
+  && !(a && a.race === b.race && a.round === b.round && a.step === b.step) ? b.pile[b.step - 1] : null);
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function flyCard(c) {
+  sfx.flip();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !document.getElementById('stage')) return;
+  const layer = document.createElement('div');
+  layer.className = 'overlay';
+  layer.innerHTML = `<div class="scrim"></div>${raceCard(c, 'disabled tabindex="-1"', 'big')}`;
+  document.body.append(layer);
+  const [scrim, el] = layer.children;
+  scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: 'forwards' });
+  await el.animate([
+    { transform: 'scale(0.4) rotate(-16deg)', opacity: 0 },
+    { transform: 'scale(1.08) rotate(-1deg)', opacity: 1, offset: 0.7 },
+    { transform: 'scale(1) rotate(-3deg)', opacity: 1 },
+  ], { duration: 340, easing: 'ease-out', fill: 'forwards' }).finished;
+  await wait(560);
+  // Put it down on the dealer spot, where the last flipped card (or the face-down one) sits.
+  const target = document.querySelector('#stage .rc.flipped') ?? document.querySelector('#stage .pile');
+  const r = el.getBoundingClientRect();
+  const t = target?.getBoundingClientRect();
+  const dx = t ? t.left + t.width / 2 - (r.left + r.width / 2) : 0;
+  const dy = t ? t.top + t.height / 2 - (r.top + r.height / 2) : 200;
+  const scale = t ? Math.min(1, t.width / r.width) : 0.5;
+  scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 360, fill: 'forwards' });
+  await el.animate([
+    { transform: 'scale(1) rotate(-3deg)' },
+    { transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(4deg)` },
+  ], { duration: 380, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }).finished;
+  sfx.place();
+  layer.remove();
+}
+
+function sounds(a, b, card) {
+  if (card) {
+    const was = (i) => a.mascots[i] ?? {};
+    const moved = b.mascots.map((x, i) => x.col - (was(i).col ?? 0));
+    if (b.mascots.some((x, i) => x.out && !was(i).out)) setTimeout(sfx.fall, 150);
+    else if (b.mascots.some((x, i) => x.tripped && !was(i).tripped)) setTimeout(sfx.bump, 300);
+    else if (card.kind === 'star') sfx.star();
+    else if (card.kind === 'spin') sfx.spin();
+    else if (moved.some((d) => d > 0)) sfx.step(Math.max(...moved));
+    else if (moved.some((d) => d < 0)) sfx.back(-Math.min(...moved));
+  }
+  if ((b.fold ?? 0) > (a.fold ?? 0)) sfx.fold();
+  if (b.phase === 'results' && a.phase !== 'results') {
+    setTimeout(sfx.win, 600);
+    if (b.players[me]?.delta > 0) setTimeout(sfx.coin, 1500);
+  }
+  const myPick = (s) => s.phase === 'drafting' && s.draft[s.pick] === me;
+  if (myPick(b) && !(myPick(a) && a.pick === b.pick)) sfx.turn();
+  if (b.phase === 'playing' && !(a.phase === 'playing' && a.round === b.round) && b.players[me]) sfx.turn();
 }
 
 // ---------- pieces ----------
@@ -84,16 +214,19 @@ function boardHTML() {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const star = STARS.some(([sr, sc]) => sr === r && sc === c);
-      tiles.push(`<i class="tile${(r + c) % 2 ? ' alt' : ''}${c === FINISH ? ' finish' : ''}${star ? ' star' : ''}"></i>`);
+      tiles.push(`<i class="tile${(r + c) % 2 ? ' alt' : ''}${c === FINISH ? ' finish' : ''}${star ? ' star' : ''}" data-c="${c}" style="--c:${c}"></i>`);
     }
   }
   return `<div class="board"><div class="grid" style="--cols:${COLS}">${tiles.join('')}
-      ${CHECKPOINTS.map((c, i) => `<span class="line" style="--c:${c}"><b>Line ${i + 1}</b></span>`).join('')}
+      ${CHECKPOINTS.map((c, i) => `<span class="line" data-c="${c}" style="--c:${c}"><b>Line ${i + 1}</b></span>`).join('')}
       ${MASCOTS.map((m, i) => `<div class="piece" data-piece="${i}" title="${m.name}">${face(i)}<span class="tag"></span></div>`).join('')}
     </div></div>`;
 }
 
-function paintBoard(root, mascots) {
+function paintBoard(root, mascots, fold = 0) {
+  // Columns behind a passed line fold up out of the way.
+  root.querySelectorAll('.tile').forEach((t) => t.classList.toggle('folded', +t.dataset.c < fold));
+  root.querySelectorAll('.line').forEach((l) => l.classList.toggle('passed', +l.dataset.c <= fold));
   mascots.forEach((x, i) => {
     const piece = root.querySelector(`[data-piece="${i}"]`);
     piece.style.setProperty('--r', x.row);
@@ -188,22 +321,33 @@ function renderRoomShell() {
     <header class="top">
       <span class="logo">Heat Streak</span>
       <span class="chip num" id="round"></span>
-      <button class="key" id="code" title="Copy invite link">${state.code}</button>
+      <span class="tools">
+        <button class="key" id="code" title="Copy invite link">${state.code}</button>
+        <button class="btn small" id="sound" aria-pressed="${!isMuted()}">${isMuted() ? 'Sound off' : 'Sound on'}</button>
+        <button class="btn small" id="leave">Leave</button>
+      </span>
     </header>
-    <div class="seats" id="seats"></div>
+    <div class="topline"><ol class="ranks" id="ranks" aria-label="Standings"></ol><div class="seats" id="seats"></div></div>
     <main class="table">
       <section class="play" id="board" aria-label="Race track">${boardHTML()}<p class="caption" aria-live="polite"><span id="status"></span><span id="last"></span></p></section>
       <section class="stage" id="stage"></section>
     </main>
     <section class="corner" id="corner"></section>`;
   document.getElementById('code').addEventListener('click', () => navigator.clipboard?.writeText(location.href));
+  document.getElementById('leave').addEventListener('click', leave);
+  document.getElementById('sound').addEventListener('click', (e) => {
+    setMuted(!isMuted());
+    e.currentTarget.textContent = isMuted() ? 'Sound off' : 'Sound on';
+    e.currentTarget.setAttribute('aria-pressed', !isMuted());
+  });
 }
 
-function render() {
-  const s = state;
-  if (`${s.race}-${s.pick}` !== pickRound) { pick = null; pickRound = `${s.race}-${s.pick}`; } // new turn clears the selection
+function render(s = state) {
+  if (!document.getElementById('board')) return; // left the room
+  if (pick != null && (s.phase !== 'drafting' || s.draft[s.pick] !== me || !takeable(s, pick))) pick = null; // selection only lives during your turn
   document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${RACES}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
-  paintBoard(document.getElementById('board'), s.mascots);
+  paintBoard(document.getElementById('board'), s.mascots, s.fold);
+  patch('ranks', s.phase === 'lobby' ? '' : ranks(s));
   document.getElementById('status').textContent =
     { lobby: 'Waiting to start', drafting: 'Drafting bets', playing: 'Choosing cards', revealing: `Card ${s.step} of ${s.pile.length}`, results: 'Finished', over: 'Game over' }[s.phase];
   document.getElementById('last').textContent = s.last ?? '';
@@ -218,12 +362,34 @@ function patch(id, html) {
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
 }
 
+// Live standings: runners by distance (ties share a place), then whoever is out, latest out first.
+const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
+function ranks(s) {
+  const order = s.placing ?? MASCOTS.map((_, i) => i).sort((a, b) => {
+    const A = s.mascots[a], B = s.mascots[b];
+    if (!A.out !== !B.out) return A.out ? 1 : -1;
+    if (A.out && A.out.at !== B.out.at) return B.out.at - A.out.at;
+    return B.col - A.col;
+  });
+  let place = 0;
+  const [a, b] = order.map((i) => s.mascots[i]);
+  const solo = s.placing || b.out || b.col < a.col; // highlight a leader only when one is actually ahead
+  return order.map((i, k) => {
+    const x = s.mascots[i];
+    const prev = s.mascots[order[k - 1]];
+    if (k && !(s.placing == null && !x.out && !prev.out && prev.col === x.col)) place = k;
+    return `<li class="${x.out ? 'out' : ''}${place === 0 && solo ? ' lead' : ''}"><span class="ord">${x.out ? 'Out' : ORD[place]}</span>${face(i)}<span class="nm">${MASCOTS[i].name}</span></li>`;
+  }).join('');
+}
+
 function seats(s) {
   return s.order.filter((id) => s.players[id] && id !== me).map((id) => {
     const p = s.players[id];
-    const status = s.phase === 'drafting' && s.draft[s.pick] === id ? 'Picking'
+    const away = presenceReady && !online.has(id);
+    const status = away ? 'Offline'
+      : s.phase === 'drafting' && s.draft[s.pick] === id ? 'Picking'
       : s.phase === 'playing' ? (p.played ? 'Card in' : 'Choosing') : id === s.hostId ? 'Host' : '';
-    return `<div class="seat">
+    return `<div class="seat${away ? ' away' : ''}">
       <div class="who"><span class="name">${esc(p.name)}</span>${status ? `<span class="status">${status}</span>` : ''}
         <span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}${s.phase === 'results' && p.delta ? ` ${won(p.delta)}` : ''}</span></div>
       <div class="minis">${p.bets.map((b) => b.side
@@ -320,6 +486,7 @@ function corner(s, p) {
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || !state) return;
+  sfx.click();
   switch (b.dataset.act) {
     case 'select': pick = ['yes', 'no'].includes(b.dataset.key) ? b.dataset.key : Number(b.dataset.key); render(); break;
     case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; break;

@@ -164,9 +164,48 @@ console.log('ok');
   c = apply(c, { type: 'tick', id: H });
   assert.deepEqual(c.mascots.map((x) => !!x.out), [false, true, true, false, true]);
   assert.equal(c.round, 2);
+  assert.equal(c.fold, 4);
   c = apply(c, { type: 'reveal', id: H });
   c.pile = []; c.mascots[0].col = 6; c.mascots[3].col = 6;
   c = apply(c, { type: 'tick', id: H });
   assert.deepEqual(c.mascots.map((x) => !!x.out), [false, true, true, false, true]);
   console.log('checkpoint ok');
+}
+
+// Fold follows the line actually drawn (the leader-survives rule can pull it back), and resets each race
+{
+  let c = draftAll(apply(newRoom('FOLD', H, 'a'), { type: 'start', id: H }));
+  c = apply(c, { type: 'reveal', id: H });
+  c.pile = []; c.step = 0;
+  c.mascots.forEach((x, i) => { x.col = [2, 1, 0, 0, 0][i]; });
+  c = apply(c, { type: 'tick', id: H });
+  assert.equal(c.fold, 2);
+  c = runRace(c);
+  c = apply(c, { type: 'next', id: H });
+  assert.equal(c.fold, 0);
+  console.log('fold ok');
+}
+
+// Leaving: picks are dropped, the host passes on, and nobody waits on a missing card
+{
+  let l = newRoom('LEAV', H, 'Rafi');
+  l = apply(l, { type: 'join', id: G, name: 'Sam' });
+  l = apply(l, { type: 'join', id: C, name: 'Kai' });
+  l = apply(l, { type: 'start', id: H });
+  assert.deepEqual(l.draft, [H, G, C, C, G, H]);
+  l = apply(l, { type: 'take', id: H, card: 0 });
+  l = apply(l, { type: 'leave', id: G });
+  assert.deepEqual(l.draft, [H, C, C, H]);
+  assert.equal(l.draft[l.pick], C);
+  assert.equal(apply(l, { type: 'skip', id: C }), l); // only the host skips
+  l = apply(l, { type: 'skip', id: H });
+  assert.equal(l.draft[l.pick], C);
+  l = apply(l, { type: 'take', id: C, card: 1 });
+  l = apply(l, { type: 'take', id: H, card: 2 });
+  assert.equal(l.phase, 'playing');
+  l = apply(l, { type: 'play', id: C, i: 0 });
+  l = apply(l, { type: 'leave', id: H });
+  assert.equal(l.hostId, C);
+  assert.equal(l.phase, 'revealing');
+  console.log('leave ok');
 }

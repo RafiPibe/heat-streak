@@ -58,7 +58,7 @@ export function sideBetTrue(s) {
   }
 }
 
-const HOST_ONLY = ['start', 'reveal', 'tick', 'next'];
+const HOST_ONLY = ['start', 'reveal', 'tick', 'next', 'skip'];
 
 export function cardText(c) {
   if (c.kind === 'all') return `+${c.n}`;
@@ -69,7 +69,7 @@ export function cardText(c) {
 }
 
 export function newRoom(code, hostId, name) {
-  const s = { code, hostId, phase: 'lobby', race: 0, round: 0, players: {}, order: [], mascots: [], base: [], pile: [], step: 0, winner: null, placing: null, last: null, outSeq: 0, side: null, cut1: 0, taken: [], draft: [], pick: 0 };
+  const s = { code, hostId, phase: 'lobby', race: 0, round: 0, players: {}, order: [], mascots: [], base: [], pile: [], step: 0, winner: null, placing: null, last: null, outSeq: 0, side: null, cut1: 0, fold: 0, taken: [], draft: [], pick: 0 };
   s.mascots = freshMascots();
   return apply(s, { type: 'join', id: hostId, name });
 }
@@ -115,6 +115,25 @@ export function apply(prev, msg, rng = Math.random) {
     case 'reveal':
       if (s.phase === 'playing') startReveal(s, rng);
       break;
+    case 'skip': // host passes over a drafter who dropped out
+      if (s.phase !== 'drafting') break;
+      s.last = `${s.players[s.draft[s.pick]]?.name ?? 'A player'} was skipped`;
+      s.pick += 1;
+      if (s.pick >= s.draft.length) newRound(s, rng);
+      break;
+    case 'leave': {
+      if (!p) break;
+      delete s.players[msg.id];
+      s.order = s.order.filter((id) => id !== msg.id);
+      if (s.hostId === msg.id && s.order.length) s.hostId = s.order[0];
+      s.last = `${p.name} left the game`;
+      // Drop their remaining picks; if that empties the draft or leaves only played cards, move on.
+      s.draft = s.draft.filter((id, i) => i < s.pick || id !== msg.id);
+      const left = Object.values(s.players);
+      if (s.phase === 'drafting' && s.pick >= s.draft.length && left.length) newRound(s, rng);
+      if (s.phase === 'playing' && left.length && left.every((q) => q.played)) startReveal(s, rng);
+      break;
+    }
     case 'tick':
       if (s.phase !== 'revealing') break;
       if (s.step < s.pile.length) {
@@ -142,6 +161,7 @@ function newRace(s, rng) {
   s.side = SIDE_BETS[Math.floor(rng() * SIDE_BETS.length)];
   s.base = draw(BASE_CARDS, rng);
   s.cut1 = 0;
+  s.fold = 0; // board columns folded away behind a passed line
   s.taken = [];
   s.pick = 0;
   // Snake draft: clockwise from this race's first player, then back, so the first player also picks last.
@@ -201,6 +221,7 @@ function endRound(s, rng) {
   // If nobody made the line, the furthest mascot(s) survive so the race always goes on.
   const line = Math.min(CHECKPOINTS[s.round - 1], Math.max(...running.map((x) => x.col)));
   const cut = running.filter((x) => x.col < line);
+  s.fold = line;
   if (s.round === 1) s.cut1 = cut.length;
   s.outSeq += 1;
   for (const x of cut) x.out = { kind: 'cut', at: s.outSeq };

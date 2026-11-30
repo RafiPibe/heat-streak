@@ -99,7 +99,7 @@ h2, h3 { margin: 0; font-weight: 600; }
 .fan .rc:nth-child(3) { rotate: 10deg; translate: 0 8px; }
 
 /* ---------- room shell ---------- */
-.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 32px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px 32px; }
 .logo { font-size: 26px; font-weight: 600; rotate: -2deg; }
 .chip { padding: 6px 14px; border-radius: 999px; background: var(--felt-2); color: var(--text-2); }
 .key {
@@ -115,7 +115,7 @@ h2, h3 { margin: 0; font-weight: 600; }
 }
 
 /* Other players sit across the table as name tags */
-.seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 4px 32px 24px; min-height: 24px; }
+.seats { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; min-height: 24px; }
 .seat {
   display: flex;
   align-items: center;
@@ -169,7 +169,19 @@ h2, h3 { margin: 0; font-weight: 600; }
   box-shadow: 6px 6px 0 var(--drop);
 }
 .grid { position: relative; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--gap); }
-.tile { aspect-ratio: 1; border-radius: 7px; background: #8fcf6f; display: grid; place-items: center; }
+.tile {
+  aspect-ratio: 1;
+  border-radius: 7px;
+  background: #8fcf6f;
+  display: grid;
+  place-items: center;
+  transform-origin: right center;
+  transition: transform 520ms var(--ease), opacity 520ms var(--ease), background-color 300ms var(--ease);
+  transition-delay: calc(var(--c) * 45ms);
+}
+/* Behind a passed line the board folds up, column by column, like a flap lifted off the table */
+.tile.folded { transform: perspective(320px) rotateY(-78deg); background: var(--cream-2); opacity: 0.6; }
+.tile.folded::before { opacity: 0; }
 .tile.alt { background: #84c564; }
 .tile.finish { background: repeating-conic-gradient(var(--cream) 0 25%, var(--ink) 0 50%) 0 0 / 12px 12px; }
 .tile.star::before { content: '★'; color: var(--cream); font-size: clamp(14px, 2.2vw, 30px); opacity: 0.85; }
@@ -348,4 +360,48 @@ h2, h3 { margin: 0; font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+}
+
+/* ---------- header tools, standings, presence ---------- */
+.tools { display: flex; align-items: center; gap: 10px; }
+.btn.small { height: 34px; padding: 0 12px; font-size: 14px; box-shadow: 2px 2px 0 var(--drop); }
+.topline { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; max-width: 1440px; margin: 0 auto; padding: 4px 32px 24px; }
+.ranks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ranks li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 14px;
+  box-shadow: 2px 2px 0 var(--drop);
+}
+.ranks li:nth-child(even) { rotate: 1deg; }
+.ranks li:nth-child(odd) { rotate: -1deg; }
+.ranks .ord { font-weight: 600; min-width: 28px; }
+.ranks .face { width: 22px; height: 22px; }
+.ranks .lead { background: var(--accent); }
+.ranks .out { opacity: 0.5; }
+.line { transition: opacity 400ms var(--ease); }
+.line.passed { opacity: 0; }
+.seat.away { opacity: 0.55; filter: grayscale(0.7); rotate: 4deg; }
+
+/* ---------- the card pop-up ---------- */
+.overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none; }
+.scrim { position: absolute; inset: 0; background: rgba(8, 24, 21, 0.6); }
+.rc.big { position: relative; width: 250px; height: 348px; padding: 20px; border-top-width: 18px; border-radius: 20px; box-shadow: 8px 8px 0 var(--drop); }
+.rc.big .who { font-size: 22px; gap: 10px; }
+.rc.big .who .face { width: 52px; height: 52px; }
+.rc.big .act { font-size: 56px; }
+
+@media (max-width: 960px) {
+  .topline { padding: 4px 16px 20px; }
+  .tools .btn.small { padding: 0 8px; }
+  .top .chip { order: 3; }
+  .ranks .nm { display: none; }
+  .rc.big { width: 200px; height: 280px; }
+  .rc.big .act { font-size: 44px; }
 }
