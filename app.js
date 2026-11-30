@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, riskyPays, takeable } from './game.js';
+import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, RACES, MAX_PLAYERS, TIERS, RISKY, ORD, riskyPays, takeable, byPlace } from './game.js';
 import { sfx, isMuted, setMuted } from './sound.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
@@ -275,8 +275,10 @@ function sounds(a, b, card) {
     else if (moved.some((d) => d < 0)) sfx.back(-Math.min(...moved));
   }
   if ((b.fold ?? 0) > (a.fold ?? 0)) sfx.fold();
+  const homes = (s) => s.mascots.filter((x) => x.done != null).length;
+  if (homes(b) > homes(a)) setTimeout(sfx.win, 500); // someone locked in a place
   if (b.phase === 'results' && a.phase !== 'results') {
-    setTimeout(sfx.win, 600);
+    if (homes(b) === homes(a)) setTimeout(sfx.win, 600); // no double fanfare when the last place was just locked in
     if (b.players[me]?.delta > 0) setTimeout(sfx.coin, 1500);
   }
   const myPick = (s) => s.phase === 'drafting' && s.draft[s.pick] === me;
@@ -316,7 +318,7 @@ function paintBoard(root, mascots, fold = 0) {
     piece.classList.toggle('tripped', !!x.tripped);
     piece.classList.toggle('back', x.facing < 0);
     piece.classList.toggle('out', !!x.out);
-    piece.querySelector('.tag').textContent = x.tripped ? 'tripped' : '';
+    piece.querySelector('.tag').textContent = x.done != null ? ORD[x.done] : x.tripped ? 'tripped' : '';
   });
 }
 
@@ -476,21 +478,16 @@ function patch(id, html) {
 }
 
 // Live standings: runners by distance (ties share a place), then whoever is out: the first one out is last.
-const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
 function ranks(s) {
-  const order = s.placing ?? MASCOTS.map((_, i) => i).sort((a, b) => {
-    const A = s.mascots[a], B = s.mascots[b];
-    if (!A.out !== !B.out) return A.out ? 1 : -1;
-    if (A.out && A.out.at !== B.out.at) return B.out.at - A.out.at;
-    return B.col - A.col;
-  });
+  const order = s.placing ?? MASCOTS.map((_, i) => i).sort(byPlace(s));
+  const running = (x) => !x.out && x.done == null;
   let place = 0;
   const [a, b] = order.map((i) => s.mascots[i]);
-  const solo = s.placing || b.out || b.col < a.col; // highlight a leader only when one is actually ahead
+  const solo = s.placing || a.done != null || !running(b) || b.col < a.col; // highlight a leader only when one is actually ahead
   return order.map((i, k) => {
     const x = s.mascots[i];
     const prev = s.mascots[order[k - 1]];
-    if (k && !(s.placing == null && !x.out && !prev.out && prev.col === x.col)) place = k;
+    if (k && !(s.placing == null && running(x) && running(prev) && prev.col === x.col)) place = k;
     return `<li class="${x.out ? 'out' : ''}${place === 0 && solo ? ' lead' : ''}" title="${x.out ? 'Knocked out' : ''}"><span class="ord">${ORD[place]}</span>${face(i)}<span class="nm">${MASCOTS[i].name}</span></li>`;
   }).join('');
 }

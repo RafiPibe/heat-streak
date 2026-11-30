@@ -14,6 +14,7 @@ export const RISKY = 2; // risky Yes/No pays 2× if right
 export const riskyPays = (pay) => [pay[0] * 2, pay[1] + 2, 0];
 export const SIDE_TIERS = [5, 4, 3]; // three Yes and three No cards, best first: safe pays this if right; risky pays 2× or loses it
 export const MAX_PLAYERS = 6;
+export const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
 export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10]]; // [row, col]
 
 export const MASCOTS = [
@@ -53,7 +54,7 @@ export function sideBetTrue(s) {
     case 'out': return !!s.mascots[b.m].out;
     case 'dnf': return s.mascots.some((x) => x.out?.kind === 'dnf');
     case 'early': return s.round < ROUNDS;
-    case 'nofinish': return s.mascots[s.winner].col < FINISH;
+    case 'nofinish': return !s.mascots.some((x) => x.done != null && !x.walkover);
     case 'cut2': return s.cut1 >= 2;
     case 'edge': return s.winner === 0 || s.winner === MASCOTS.length - 1;
   }
@@ -140,7 +141,7 @@ export function apply(prev, msg, rng = Math.random) {
       if (s.step < s.pile.length) {
         playCard(s, s.pile[s.step]);
         s.step += 1;
-        if (s.winner != null || raceOver(s)) finishRace(s, rng);
+        if (raceOver(s)) finishRace(s, rng);
       } else endRound(s, rng);
       break;
     case 'next':
@@ -222,7 +223,7 @@ function startReveal(s, rng) {
 
 function endRound(s, rng) {
   if (s.round >= ROUNDS) return finishRace(s, rng);
-  const running = s.mascots.filter((x) => !x.out);
+  const running = s.mascots.filter(racing);
   // If nobody made the line, the furthest mascot(s) survive so the race always goes on.
   const line = Math.min(CHECKPOINTS[s.round - 1], Math.max(...running.map((x) => x.col)));
   const cut = running.filter((x) => x.col < line);
@@ -243,7 +244,7 @@ export function playCard(s, c) {
   const x = s.mascots[c.m];
   const name = MASCOTS[c.m].name;
   const text = `${name} ${cardText(c)}`;
-  if (x.out) { s.last = `${text}, but ${name} is out`; return; }
+  if (!racing(x)) { s.last = `${text}, but ${name} is ${x.out ? 'out' : 'already home'}`; return; }
   if (c.kind === 'recover') { x.tripped = false; s.last = `${name} is back on their feet`; return; }
   if (c.kind === 'spin') { x.facing *= -1; s.last = `${name} spun around`; return; }
   if (c.kind === 'star' && !x.tripped) {
@@ -263,7 +264,7 @@ export function playCard(s, c) {
   for (let k = 0; k < steps; k++) {
     const next = x.col + dir;
     if (next < 0) break;
-    if (next >= FINISH) { x.col = FINISH; s.winner = c.m; s.last = `${name} crossed the line`; return; }
+    if (next >= FINISH) { x.col = FINISH; x.done = placed(s); s.last = `${name} crossed the line in ${ORD[x.done]}`; return; }
     const hit = occupant(s, x.row, next);
     if (hit != null) { x.tripped = true; s.last = `${name} bumped into ${MASCOTS[hit].name} and tripped`; return; }
     x.col = next;
@@ -283,7 +284,7 @@ export function playCard(s, c) {
 
 // Global moves can't win or trip anyone: mascots stop short of the line and right behind whoever is in the way.
 function playGlobal(s, c) {
-  const movers = s.mascots.filter((x) => !x.out);
+  const movers = s.mascots.filter(racing);
   movers.sort((a, b) => b.col * b.facing - a.col * a.facing); // the front of the pack moves first
   for (const x of movers) {
     for (let k = 0; k < (x.tripped ? 1 : c.n); k++) {
@@ -300,26 +301,31 @@ function occupant(s, row, col) {
   return i < 0 ? null : i;
 }
 
-// Winner first, then runners by distance, then the out mascots, latest out first.
-// With one mascot left (or none) the race is decided: the last one standing strolls to the line.
+// Crossing the line only locks in a place (1st, 2nd...). The race runs on until every place is settled.
+const racing = (x) => !x.out && x.done == null;
+const placed = (s) => s.mascots.filter((x) => x.done != null).length;
+
+// Places: finishers in the order they crossed, then runners by distance, then the out mascots, latest out first.
+export const byPlace = (s) => (a, b) => {
+  const A = s.mascots[a], B = s.mascots[b];
+  if (A.done != null || B.done != null) return A.done == null ? 1 : B.done == null ? -1 : A.done - B.done;
+  if (!A.out !== !B.out) return A.out ? 1 : -1;
+  if (A.out && A.out.at !== B.out.at) return B.out.at - A.out.at;
+  return B.col - A.col;
+};
+
+// With one mascot still running (or none) every place is decided: the last one standing walks home.
 function raceOver(s) {
-  const running = s.mascots.filter((x) => !x.out);
+  const running = s.mascots.filter(racing);
   if (running.length !== 1) return running.length === 0;
-  running[0].col = FINISH;
-  s.winner = s.mascots.indexOf(running[0]);
-  s.last = `${MASCOTS[s.winner].name} is the last one standing and runs home`;
+  const x = running[0];
+  Object.assign(x, { col: FINISH, done: placed(s), walkover: true });
+  s.last = `${MASCOTS[s.mascots.indexOf(x)].name} is the last one running and walks home in ${ORD[x.done]}`;
   return true;
 }
 
 function finishRace(s, rng) {
-  const order = shuffle(MASCOTS.map((_, i) => i), rng).sort((a, b) => {
-    if (a === s.winner) return -1;
-    if (b === s.winner) return 1;
-    const A = s.mascots[a], B = s.mascots[b];
-    if (!A.out !== !B.out) return A.out ? 1 : -1;
-    if (A.out && A.out.at !== B.out.at) return B.out.at - A.out.at;
-    return B.col - A.col;
-  });
+  const order = shuffle(MASCOTS.map((_, i) => i), rng).sort(byPlace(s)); // shuffled first so exact ties fall randomly
   s.placing = order;
   s.winner = order[0];
   s.yes = sideBetTrue(s);

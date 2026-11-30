@@ -63,10 +63,17 @@ b.mascots[0].facing = -1; // walking back into the one behind: stops, no trip
 playCard(b, { kind: 'all', n: 1 });
 assert.deepEqual(b.mascots.map((x) => [x.col, x.tripped]), [[5, false], [4, false]]);
 
-// Crossing the line wins
-b = board([0, FINISH - 1]);
+// Crossing the line locks in a place; cards for a finished mascot do nothing; globals skip it
+b = board([0, FINISH - 1], [1, FINISH - 2], [2, 3]);
 playCard(b, { kind: 'move', m: 0, n: 3 });
-assert.equal(b.winner, 0);
+assert.equal(b.mascots[0].done, 0);
+playCard(b, { kind: 'move', m: 0, n: -2 });
+assert.equal(b.mascots[0].col, FINISH);
+playCard(b, { kind: 'all', n: 2 });
+assert.equal(b.mascots[0].col, FINISH);
+playCard(b, { kind: 'move', m: 1, n: 2 });
+assert.equal(b.mascots[1].done, 1);
+
 
 // Every drafter in turn takes the first mascot with cards left, safe
 const draftAll = (t) => { while (t.phase === 'drafting') {
@@ -248,4 +255,23 @@ console.log('ok');
   assert.equal(w.placing[1], 3); // last knocked out is 2nd
   assert.deepEqual(w.placing.slice(2), [1, 2, 4]); // cut together, ordered by distance
   console.log('last standing ok');
+}
+
+// The race goes on after 1st: places 1st..3rd by crossing order, the rest by distance at the end
+{
+  let f = draftAll(apply(newRoom('FIN2', H, 'a'), { type: 'start', id: H }));
+  f = apply(f, { type: 'reveal', id: H });
+  f.mascots.forEach((x, i) => { x.col = [11, 10, 2, 11, 5][i]; });
+  f.pile = [{ kind: 'move', m: 3, n: 2 }, { kind: 'move', m: 0, n: 1 }, { kind: 'move', m: 1, n: 3 }]; f.step = 0;
+  f = apply(f, { type: 'tick', id: H });
+  assert.equal(f.phase, 'revealing'); // Inky is 1st, but the race isn't over
+  f = apply(f, { type: 'tick', id: H });
+  f = apply(f, { type: 'tick', id: H });
+  assert.deepEqual([f.mascots[3].done, f.mascots[0].done, f.mascots[1].done], [0, 1, 2]);
+  f.round = ROUNDS;
+  f = apply(f, { type: 'tick', id: H }); // end of the last round
+  assert.equal(f.phase, 'results');
+  assert.deepEqual(f.placing, [3, 0, 1, 4, 2]);
+  assert.equal(f.winner, 3);
+  console.log('race runs on after 1st ok');
 }
