@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat Streak · Party</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --sun: #ffd65a;
+    --paper: #fffdf6;
+    --ink: #1c1b1f;
+    --text-2: #4b4840;
+    --muted: #7d776a;
+    --you: #ff4f8b;
+    --good: #138a4a;
+    --bad: #d6303c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--sun); color: var(--ink); font: 400 16px/1.4 'Bricolage Grotesque', system-ui, sans-serif; min-height: 100vh; }
+  .num { font-variant-numeric: tabular-nums; }
+  .ink { border: 2.5px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+
+  .screen { display: grid; grid-template-columns: 420px 1fr 340px; gap: 32px; padding: 24px 32px; max-width: 1440px; margin: 0 auto; }
+  .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
+  .logo { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; margin-right: auto; }
+  .pill { padding: 6px 14px; border-radius: 12px; background: var(--paper); font-weight: 500; }
+
+  /* Vertical track: mascots run up toward the finish */
+  .track { position: relative; border-radius: 20px; overflow: hidden; height: 780px; background:
+      repeating-linear-gradient(180deg, transparent 0 calc(100% / 13 - 2px), rgba(255,255,255,.35) calc(100% / 13 - 2px) calc(100% / 13)),
+      repeating-linear-gradient(90deg, #45b766 0 20%, #3ea95c 20% 40%); }
+  .track .finish { position: absolute; left: 0; right: 0; top: 0; height: calc(100% / 13); background: repeating-conic-gradient(#fff 0 25%, var(--ink) 0 50%) 0 0 / 16px 16px; }
+  .track .cp { position: absolute; left: 0; right: 0; height: 0; border-top: 4px dashed #fff; }
+  .track .cp span { position: absolute; right: 8px; top: -26px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 6px; }
+  .track .star { position: absolute; width: 20%; height: calc(100% / 13); display: grid; place-items: center; color: #fff; opacity: .6; font-size: 26px; }
+  .track .piece { position: absolute; width: 20%; height: calc(100% / 13); display: grid; place-items: center; }
+  .track .piece svg { width: 70px; height: 70px; filter: drop-shadow(3px 3px 0 var(--ink)); }
+  .track .piece.tripped svg { transform: rotate(90deg); }
+
+  /* Center stage: the flipped card, big */
+  .stage { display: grid; align-content: start; gap: 24px; justify-items: center; padding-top: 16px; }
+  .count { display: flex; gap: 8px; align-items: center; color: var(--text-2); font-weight: 500; }
+  .count i { width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid var(--ink); background: var(--paper); }
+  .count i.on { background: var(--ink); }
+  .bigcard { width: 300px; height: 400px; border-radius: 24px; background: var(--paper); padding: 24px; display: flex; flex-direction: column; justify-content: space-between; rotate: -3deg; border-top: 18px solid var(--m); }
+  .bigcard .who { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 600; }
+  .bigcard svg { width: 140px; height: 140px; align-self: center; }
+  .bigcard .who svg { width: 44px; height: 44px; }
+  .bigcard .act { font-size: 64px; font-weight: 600; line-height: .95; letter-spacing: -0.03em; }
+  .caption { font-size: 22px; font-weight: 500; text-align: center; max-width: 420px; }
+  .yours { display: flex; gap: 16px; align-items: end; }
+  .yours h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--text-2); }
+  .bet { width: 128px; padding: 12px; border-radius: 16px; background: var(--paper); border-top: 10px solid var(--m); }
+  .bet:nth-child(odd) { rotate: 2deg; } .bet:nth-child(even) { rotate: -2deg; }
+  .bet .nm { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .bet .nm svg { width: 28px; height: 28px; }
+  .bet .pay { font-size: 22px; font-weight: 600; }
+  .bet .k { font-size: 13px; color: var(--muted); }
+  .bet.risky .k { color: var(--bad); font-weight: 600; }
+
+  /* Players as name tags */
+  .side { display: grid; gap: 16px; align-content: start; }
+  .tag { border-radius: 18px; background: var(--paper); overflow: hidden; }
+  .tag .top { background: var(--ink); color: #fff; padding: 6px 16px; font-size: 13px; }
+  .tag.you .top { background: var(--you); color: var(--ink); font-weight: 600; }
+  .tag .body { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; }
+  .tag .name { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+  .tag .money { font-size: 30px; font-weight: 600; }
+  .tag .money.neg { color: var(--bad); }
+  .tag .chips { display: flex; gap: 6px; padding: 0 16px 14px; }
+  .tag .chips span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 10px; border: 2px solid var(--ink); font-size: 13px; font-weight: 500; }
+  .tag .chips svg { width: 20px; height: 20px; }
+  .tag .chips .r { background: #ffe0ea; }
+  .note { background: #fff3a6; border-radius: 6px; padding: 16px; rotate: 1.5deg; }
+  .note small { display: block; color: var(--muted); font-weight: 500; }
+  .note b { font-size: 22px; font-weight: 600; line-height: 1.15; }
+  .log { color: var(--text-2); font-size: 14px; display: grid; gap: 4px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<div class="screen" id="screen"></div>
+<script type="module">
+  import { MASCOTS, POS, STARS, COLS, CHECKPOINTS, PLAYERS, CARD, PLAYED, SIDE, LOG, svg, money } from './data.js';
+  const M = (i) => MASCOTS[i];
+  const y = (c) => `${((COLS - 1 - c) / COLS) * 100}%`; // column 12 (finish) sits at the top
+  const me = PLAYERS.find((p) => p.you);
+  const chip = (b) => b.side ? `<span class="${b.risky ? 'r' : ''}">${b.side}${b.risky ? ' · risky' : ''}</span>` : `<span class="${b.risky ? 'r' : ''}">${svg(M(b.m).id)}${b.risky ? 'risky' : b.pay.split(' / ')[0]}</span>`;
+  document.getElementById('screen').innerHTML = `
+    <header class="head"><span class="logo">Heat Streak</span><span class="pill ink num">Race 2 of 5</span><span class="pill ink num">Round 2 of 3</span><span class="pill ink">Room QWTR</span></header>
+    <section class="track ink" aria-label="Race track">
+      <div class="finish"></div>
+      ${CHECKPOINTS.map((c, i) => `<div class="cp" style="top:calc(${y(c - 1)})"><span>Line ${i + 1}</span></div>`).join('')}
+      ${STARS.map(([r, c]) => `<div class="star" style="left:${r * 20}%;top:${y(c)}">★</div>`).join('')}
+      ${POS.map((p, i) => `<div class="piece${p.tripped ? ' tripped' : ''}" style="left:${p.row * 20}%;top:${y(p.col)}">${svg(M(i).id)}</div>`).join('')}
+    </section>
+    <section class="stage">
+      <div class="count num">${Array.from({ length: 10 }, (_, i) => `<i class="${i < 5 ? 'on' : ''}"></i>`).join('')}<span>Card 5 of 10</span></div>
+      <div class="bigcard ink" style="--m:${M(CARD.m).color}"><span class="who">${svg(M(CARD.m).id)}${M(CARD.m).name}</span>${svg(M(CARD.m).id)}<span class="act">${CARD.text}</span></div>
+      <div class="caption">${LOG[0]}</div>
+      <div class="yours">
+        <div><h3>Your bets</h3><div style="display:flex;gap:12px">${me.bets.map((b) => b.side
+          ? `<div class="bet ink${b.risky ? ' risky' : ''}" style="--m:var(--ink)"><span class="nm">Side bet</span><div class="pay">${b.side}</div><span class="k">${b.risky ? 'Risky' : 'Safe · $5'}</span></div>`
+          : `<div class="bet ink${b.risky ? ' risky' : ''}" style="--m:${M(b.m).color}"><span class="nm">${svg(M(b.m).id)}${M(b.m).name}</span><div class="pay num">${b.risky ? '20 / 9 / 0' : b.pay}</div><span class="k">${b.risky ? 'Risky' : 'Safe'}</span></div>`).join('')}</div></div>
+        <div><h3>Your card in the pile</h3><div class="bet ink" style="--m:${M(PLAYED.m).color}"><span class="nm">${svg(M(PLAYED.m).id)}${M(PLAYED.m).name}</span><div class="pay">${PLAYED.text}</div></div></div>
+      </div>
+    </section>
+    <aside class="side">
+      ${PLAYERS.map((p) => `<div class="tag ink${p.you ? ' you' : ''}"><div class="top">${p.you ? 'You' : 'Player'}</div>
+        <div class="body"><span class="name">${p.name}</span><span class="money num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span></div>
+        <div class="chips">${p.bets.map(chip).join('')}</div></div>`).join('')}
+      <div class="note ink"><small>Side bet this race</small><b>${SIDE}</b></div>
+      <div class="log">${LOG.slice(1).map((l) => `<span>${l}</span>`).join('')}</div>
+    </aside>`;
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat Streak · Tabletop</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --felt: #173f39;
+    --felt-2: #1d4c45;
+    --felt-line: rgba(246, 236, 214, 0.12);
+    --cream: #f6ecd6;
+    --cream-2: #e9dcbf;
+    --ink: #2a2118;
+    --text: #f6ecd6;
+    --text-2: #b9c9c2;
+    --muted: #82a098;
+    --accent: #ff8a5b;
+    --good: #9be08a;
+    --bad: #ff9a8a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--felt); color: var(--text); font: 400 15px/1.4 'Fredoka', system-ui, sans-serif; min-height: 100vh; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 16px 32px; }
+  .logo { font-size: 24px; font-weight: 600; }
+  .chip { padding: 6px 14px; border-radius: 999px; background: var(--felt-2); color: var(--text-2); }
+  .code { font-weight: 600; letter-spacing: 0.08em; padding: 6px 12px; border-radius: 8px; background: var(--cream); color: var(--ink); }
+
+  .table { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 24px 40px; padding: 0 32px; align-items: center; }
+  .seats { grid-column: 1 / -1; display: flex; justify-content: center; gap: 24px; }
+  .seat { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 16px; background: var(--felt-2); }
+  .seat .who { display: grid; }
+  .seat .name { font-weight: 500; }
+  .seat .money { font-size: 22px; font-weight: 600; }
+  .seat .money.neg { color: var(--bad); }
+  .mini { display: flex; gap: 6px; }
+  .mini .bc { width: 40px; height: 54px; border-radius: 6px; background: var(--cream); border-top: 6px solid var(--m); display: grid; place-items: center; }
+  .mini .bc svg { width: 26px; height: 26px; }
+  .mini .bc.side { border-top-color: var(--ink); color: var(--ink); font-size: 12px; font-weight: 600; }
+  .mini .bc.risky { box-shadow: 0 0 0 2px var(--accent); }
+
+  /* The board: a printed cardboard board lying on the felt */
+  .board-wrap { display: flex; gap: 32px; align-items: center; }
+  .board { position: relative; padding: 14px; border-radius: 18px; background: var(--cream); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3); }
+  .grid { position: relative; display: grid; grid-template-columns: repeat(13, 58px); grid-template-rows: repeat(5, 58px); gap: 3px; }
+  .tile { border-radius: 8px; background: #8fcf6f; }
+  .tile.alt { background: #84c564; }
+  .tile.finish { background: repeating-conic-gradient(var(--cream) 0 25%, var(--ink) 0 50%) 0 0 / 16px 16px; }
+  .tile.star { display: grid; place-items: center; }
+  .tile.star::before { content: '★'; color: var(--cream); font-size: 30px; opacity: 0.85; }
+  .cp { position: absolute; top: -14px; bottom: -14px; width: 0; border-left: 3px dashed var(--accent); }
+  .cp span { position: absolute; top: -26px; left: -22px; width: 44px; text-align: center; font-size: 12px; font-weight: 600; color: var(--accent); }
+  .piece { position: absolute; width: 58px; height: 58px; display: grid; place-items: center; }
+  .piece svg { width: 50px; height: 50px; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.25)); }
+  .piece.tripped svg { transform: rotate(90deg); }
+  .piece .tag { position: absolute; bottom: -6px; padding: 0 6px; border-radius: 6px; background: var(--ink); color: var(--cream); font-size: 11px; }
+
+  /* Dealer spot: the pile and the card that just flipped */
+  .dealer { display: grid; gap: 12px; justify-items: center; }
+  .pile { position: relative; width: 120px; height: 168px; }
+  .pile i { position: absolute; inset: 0; border-radius: 12px; background: repeating-linear-gradient(45deg, #c9573a 0 8px, #d76545 8px 16px); box-shadow: inset 0 0 0 5px var(--cream); }
+  .pile i:nth-child(2) { transform: translate(4px, -4px); }
+  .pile i:nth-child(3) { transform: translate(8px, -8px); }
+  .label { color: var(--text-2); font-size: 13px; }
+
+  .rc { width: 150px; height: 210px; border-radius: 14px; background: var(--cream); color: var(--ink); padding: 14px; display: flex; flex-direction: column; justify-content: space-between; border-top: 12px solid var(--m); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3); }
+  .rc .who { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .rc .who svg { width: 34px; height: 34px; }
+  .rc .act { font-size: 34px; font-weight: 600; line-height: 1; }
+  .rc.flip { transform: rotate(4deg); }
+  .rc.small { width: 112px; height: 156px; padding: 10px; border-top-width: 10px; }
+  .rc.small .act { font-size: 22px; }
+  .rc.small .who svg { width: 26px; height: 26px; }
+
+  .log { grid-column: 1 / -1; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; color: var(--text-2); font-size: 14px; }
+  .log span + span::before { content: '·'; margin-right: 8px; color: var(--muted); }
+  .log span:first-child { color: var(--text); }
+
+  /* Your corner of the table */
+  .you { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto 1fr auto; gap: 32px; align-items: end; padding: 16px 24px; border-radius: 20px; background: var(--felt-2); }
+  .group h3 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .bets { display: flex; gap: 12px; }
+  .bet { width: 132px; padding: 12px; border-radius: 12px; background: var(--cream); color: var(--ink); border-top: 10px solid var(--m); }
+  .bet .row { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+  .bet svg { width: 28px; height: 28px; }
+  .bet .pay { font-size: 22px; font-weight: 600; margin-top: 6px; }
+  .bet .kind { font-size: 12px; color: #7a6a55; }
+  .bet.risky .kind { color: #c4472a; font-weight: 600; }
+  .sidebet { max-width: 260px; padding: 14px 16px; border-radius: 12px; border: 2px dashed var(--cream-2); }
+  .sidebet b { display: block; font-size: 18px; font-weight: 500; }
+  .wallet { text-align: right; }
+  .wallet .big { font-size: 44px; font-weight: 600; line-height: 1; }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="logo">Heat Streak</span>
+  <span class="chip num">Race 2 of 5 · Round 2 of 3</span>
+  <span class="code">QWTR</span>
+</header>
+<main class="table" id="table"></main>
+<script type="module">
+  import { MASCOTS, POS, STARS, COLS, ROWS, CHECKPOINTS, PLAYERS, CARD, PLAYED, SIDE, LOG, svg, money } from './data.js';
+  const M = (i) => MASCOTS[i];
+  const mini = (b) => b.side
+    ? `<span class="bc side${b.risky ? ' risky' : ''}" title="${b.side}">${b.side}</span>`
+    : `<span class="bc${b.risky ? ' risky' : ''}" style="--m:${M(b.m).color}">${svg(M(b.m).id)}</span>`;
+  const tiles = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const star = STARS.some(([sr, sc]) => sr === r && sc === c);
+    tiles.push(`<div class="tile${(r + c) % 2 ? ' alt' : ''}${c === COLS - 1 ? ' finish' : ''}${star ? ' star' : ''}"></div>`);
+  }
+  const step = 61;
+  const card = (c, cls = '') => `<div class="rc ${cls}" style="--m:${M(c.m).color}"><span class="who">${svg(M(c.m).id)}${M(c.m).name}</span><span class="act">${c.text}</span></div>`;
+  const others = PLAYERS.filter((p) => !p.you);
+  const me = PLAYERS.find((p) => p.you);
+  document.getElementById('table').innerHTML = `
+    <div class="seats">${others.map((p) => `
+      <div class="seat"><span class="who"><span class="name">${p.name}</span><span class="money num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span></span>
+      <span class="mini">${p.bets.map(mini).join('')}</span></div>`).join('')}</div>
+    <div class="board-wrap">
+      <div class="board"><div class="grid">${tiles.join('')}
+        ${CHECKPOINTS.map((c, i) => `<div class="cp" style="left:${c * step - 2}px"><span>Line ${i + 1}</span></div>`).join('')}
+        ${POS.map((p, i) => `<div class="piece${p.tripped ? ' tripped' : ''}" style="left:${p.col * step}px;top:${p.row * step}px">${svg(M(i).id)}${p.tripped ? '<span class="tag">tripped</span>' : ''}</div>`).join('')}
+      </div></div>
+      <div class="dealer">
+        <div class="pile"><i></i><i></i><i></i></div>
+        <span class="label num">5 left in the pile</span>
+      </div>
+    </div>
+    <div class="dealer">${card(CARD, 'flip')}<span class="label num">Card 5 of 10</span></div>
+    <div class="log">${LOG.map((l) => `<span>${l}</span>`).join('')}</div>
+    <section class="you">
+      <div class="group"><h3>Your betting cards</h3><div class="bets">${me.bets.map((b) => b.side
+        ? `<div class="bet${b.risky ? ' risky' : ''}" style="--m:#2a2118"><span class="row">Side bet</span><div class="pay">${b.side}</div><span class="kind">${b.risky ? 'Risky · $10 or −$5' : 'Safe · $5'}</span></div>`
+        : `<div class="bet${b.risky ? ' risky' : ''}" style="--m:${M(b.m).color}"><span class="row">${svg(M(b.m).id)}${M(b.m).name}</span><div class="pay num">${b.risky ? '20 / 9 / 0' : b.pay}</div><span class="kind">${b.risky ? 'Risky' : 'Safe'}</span></div>`).join('')}</div></div>
+      <div class="group"><h3>Your card in the pile</h3>${card(PLAYED, 'small')}</div>
+      <div class="group"><h3>Side bet this race</h3><div class="sidebet"><b>${SIDE}</b>You said No</div></div>
+      <div class="group wallet"><h3>Rafi</h3><div class="big num">${money(me.money)}</div></div>
+    </section>`;
+</script>
+</body>
+</html>

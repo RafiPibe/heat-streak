@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat Streak · Broadcast</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0e12;
+    --panel: #16181e;
+    --panel-2: #1e2129;
+    --line: rgba(236, 238, 244, 0.08);
+    --text: #eceef4;
+    --text-2: #a3a7b3;
+    --muted: #6b707c;
+    --heat: #ff5a2e;
+    --paper: #f5f2ea;
+    --paper-ink: #24221e;
+    --good: #5fd38a;
+    --bad: #ff7b6b;
+    --cond: 'Barlow Condensed', 'Barlow', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/1.4 'Barlow', system-ui, sans-serif; min-height: 100vh; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .screen { display: grid; grid-template-columns: 220px 1fr 300px; grid-template-rows: auto 1fr auto; gap: 16px; padding: 20px 24px; min-height: 100vh; }
+
+  /* Score bug */
+  .bug { grid-column: 1 / -1; display: flex; align-items: stretch; gap: 0; }
+  .bug > * { display: flex; align-items: center; padding: 0 16px; height: 44px; }
+  .bug .brand { background: var(--heat); color: #1a0a05; font: 600 24px/1 var(--cond); border-radius: 8px 0 0 8px; }
+  .bug .race { background: var(--panel-2); font: 500 20px/1 var(--cond); }
+  .bug .round { background: var(--panel); color: var(--text-2); font: 500 20px/1 var(--cond); border-radius: 0 8px 8px 0; }
+  .bug .live { margin-left: auto; gap: 8px; color: var(--text-2); }
+  .bug .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--heat); }
+  .bug .code { font: 500 16px/1 var(--mono); color: var(--text-2); }
+
+  /* Timing tower: who is where, and who is backing them */
+  .tower { background: var(--panel); border-radius: 12px; padding: 8px; display: grid; gap: 4px; align-content: start; }
+  .tower .row { display: grid; grid-template-columns: 24px 36px 1fr auto; align-items: center; gap: 8px; height: 52px; padding: 0 8px; border-radius: 8px; }
+  .tower .row.lead { background: var(--panel-2); }
+  .tower .pos { font: 600 22px/1 var(--cond); color: var(--text-2); }
+  .tower .row.lead .pos { color: var(--heat); }
+  .tower svg { width: 36px; height: 36px; }
+  .tower .nm { font: 500 18px/1 var(--cond); }
+  .tower .backers { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-family: 'Barlow'; }
+  .tower .gap { font: 500 13px/1 var(--mono); color: var(--text-2); }
+  .tower .side { margin-top: 8px; padding: 12px 8px 4px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; }
+  .tower .side b { display: block; color: var(--text); font-weight: 500; font-size: 15px; }
+
+  /* The track, the bright thing on screen */
+  .track { position: relative; border-radius: 14px; overflow: hidden; background:
+      repeating-linear-gradient(90deg, transparent 0 calc(100% / 13 - 2px), rgba(255,255,255,.18) calc(100% / 13 - 2px) calc(100% / 13)),
+      repeating-linear-gradient(180deg, #2f8a4a 0 20%, #2a7d43 20% 40%); }
+  .track .finish { position: absolute; top: 0; bottom: 0; right: 0; width: calc(100% / 13); background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 18px 18px; }
+  .track .cp { position: absolute; top: 0; bottom: 0; width: 4px; background: repeating-linear-gradient(180deg, #fff 0 12px, transparent 12px 20px); }
+  .track .cp span { position: absolute; top: 8px; left: 8px; white-space: nowrap; font: 600 14px/1 var(--cond); color: #fff; background: rgba(0,0,0,.45); padding: 4px 6px; border-radius: 4px; }
+  .track .star { position: absolute; width: calc(100% / 13); height: 20%; display: grid; place-items: center; color: rgba(255,255,255,.45); font-size: 28px; }
+  .track .piece { position: absolute; width: calc(100% / 13); height: 20%; display: grid; place-items: center; }
+  .track .piece svg { width: 84%; height: 84%; filter: drop-shadow(0 4px 0 rgba(0,0,0,.3)); }
+  .track .piece.tripped svg { transform: rotate(90deg); }
+  .track .piece.hot::after { content: ''; position: absolute; inset: 6%; border-radius: 50%; border: 3px solid var(--heat); }
+
+  /* Betting slips: printed tickets */
+  .slips { display: grid; gap: 12px; align-content: start; }
+  .slip { background: var(--paper); color: var(--paper-ink); border-radius: 6px; padding: 14px 16px 16px; font: 400 13px/1.5 var(--mono); position: relative; }
+  .slip::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 6px; background: radial-gradient(circle at 6px 0, var(--paper) 5px, transparent 5.5px) 0 0 / 12px 6px repeat-x; }
+  .slip .head { display: flex; justify-content: space-between; font: 600 20px/1 var(--cond); margin-bottom: 8px; }
+  .slip .head .neg { color: #c0392b; }
+  .slip .line { display: flex; justify-content: space-between; gap: 8px; border-top: 1px dashed rgba(36,34,30,.25); padding-top: 6px; margin-top: 6px; }
+  .slip .line .r { color: #c4472a; }
+  .slip .now { color: #6d6a62; }
+  .slip.you { box-shadow: 0 0 0 3px var(--heat); }
+
+  /* Lower third: the card that just flipped, and the commentary */
+  .lower { grid-column: 1 / 3; display: grid; grid-template-columns: auto 1fr; gap: 0; border-radius: 14px; overflow: hidden; background: var(--panel); }
+  .now { display: flex; align-items: center; gap: 16px; padding: 16px 24px; background: var(--paper); color: var(--paper-ink); border-left: 10px solid var(--m); }
+  .now svg { width: 64px; height: 64px; }
+  .now .t { font: 500 14px/1 'Barlow'; color: #6d6a62; }
+  .now .a { font: 600 40px/1 var(--cond); }
+  .call { padding: 16px 24px; display: grid; align-content: center; gap: 6px; }
+  .call .big { font: 600 30px/1.1 var(--cond); }
+  .call .ticker { color: var(--text-2); display: flex; gap: 16px; font-size: 14px; }
+  .hand { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 14px; background: var(--panel); }
+  .hand .t { color: var(--text-2); font-size: 13px; }
+  .hand .card { width: 92px; height: 120px; border-radius: 10px; background: var(--paper); color: var(--paper-ink); border-top: 8px solid var(--m); padding: 8px; display: flex; flex-direction: column; justify-content: space-between; }
+  .hand .card svg { width: 28px; height: 28px; }
+  .hand .card b { font: 600 22px/1 var(--cond); }
+</style>
+</head>
+<body>
+<div class="screen" id="screen"></div>
+<script type="module">
+  import { MASCOTS, POS, STARS, COLS, CHECKPOINTS, PLAYERS, CARD, PLAYED, SIDE, LOG, svg, money } from './data.js';
+  const M = (i) => MASCOTS[i];
+  const order = POS.map((p, i) => i).sort((a, b) => POS[b].col - POS[a].col);
+  const lead = POS[order[0]].col;
+  const backers = (i) => PLAYERS.filter((p) => p.bets.some((b) => b.m === i)).map((p) => p.name).join(', ');
+  const pct = (c) => `${(c / COLS) * 100}%`;
+  const slipLine = (b) => b.side
+    ? `<div class="line"><span>Side bet · ${b.side}</span><span class="${b.risky ? 'r' : ''}">${b.risky ? 'risky' : 'safe'}</span></div>`
+    : `<div class="line"><span>${M(b.m).name} ${b.risky ? '20/9/0' : b.pay}</span><span class="${b.risky ? 'r' : ''}">${b.risky ? 'risky' : 'safe'}</span></div>`;
+  document.getElementById('screen').innerHTML = `
+    <header class="bug">
+      <span class="brand">Heat Streak</span><span class="race num">Race 2 of 5</span><span class="round num">Round 2 of 3</span>
+      <span class="live"><i></i>Live · card 5 of 10</span><span class="code">QWTR</span>
+    </header>
+    <aside class="tower">
+      ${order.map((i, k) => `<div class="row${k === 0 ? ' lead' : ''}"><span class="pos num">${k + 1}</span>${svg(M(i).id)}
+        <span><span class="nm">${M(i).name}</span><span class="backers">${POS[i].tripped ? 'Tripped · ' : ''}${backers(i) || 'No backers'}</span></span>
+        <span class="gap num">${k === 0 ? 'Lead' : `−${lead - POS[i].col}`}</span></div>`).join('')}
+      <div class="side">Side bet<b>${SIDE}</b></div>
+    </aside>
+    <section class="track" aria-label="Race track">
+      <div class="finish"></div>
+      ${CHECKPOINTS.map((c, i) => `<div class="cp" style="left:calc(${pct(c)} - 2px)"><span>Line ${i + 1}</span></div>`).join('')}
+      ${STARS.map(([r, c]) => `<div class="star" style="left:${pct(c)};top:${r * 20}%">★</div>`).join('')}
+      ${POS.map((p, i) => `<div class="piece${p.tripped ? ' tripped' : ''}${i === CARD.m ? ' hot' : ''}" style="left:${pct(p.col)};top:${p.row * 20}%">${svg(M(i).id)}</div>`).join('')}
+    </section>
+    <aside class="slips">${PLAYERS.map((p) => `<div class="slip${p.you ? ' you' : ''}">
+      <div class="head"><span>${p.name}${p.you ? ' (you)' : ''}</span><span class="num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span></div>
+      ${p.bets.map(slipLine).join('')}
+      <div class="line now"><span>If it ended now</span><span class="num">${p.you ? '+$20' : p.name === 'Sam' ? '+$5' : '−$5'}</span></div></div>`).join('')}</aside>
+    <section class="lower" style="--m:${M(CARD.m).color}">
+      <div class="now">${svg(M(CARD.m).id)}<div><div class="t">Card 5 of 10</div><div class="a">${M(CARD.m).name} ${CARD.text}</div></div></div>
+      <div class="call"><div class="big">${LOG[0]}</div><div class="ticker">${LOG.slice(1).map((l) => `<span>${l}</span>`).join('')}</div></div>
+    </section>
+    <section class="hand"><span class="t">Your card<br>in the pile</span>
+      <div class="card" style="--m:${M(PLAYED.m).color}">${svg(M(PLAYED.m).id)}<b>${PLAYED.text}</b></div></section>`;
+</script>
+</body>
+</html>
