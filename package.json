@@ -1,0 +1,9 @@
+{
+  "name": "heat-streak",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node game.test.mjs",
+    "dev": "npx serve ."
+  }
+}
