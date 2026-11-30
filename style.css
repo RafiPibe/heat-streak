@@ -461,3 +461,37 @@ h2, h3 { margin: 0; font-weight: 600; }
 .rc .act small { display: block; margin-top: 4px; font-size: 11px; font-weight: 500; line-height: 1.15; color: #a3305f; }
 .rc.flipped .act small, .rc.big .act small { font-size: 15px; }
 .rc.small .act small { font-size: 9px; }
+
+/* Betting cards: a labelled colour strip on top, and risky cards printed on hazard stripes */
+.bc { overflow: hidden; border-top-width: 2.5px; }
+.strip { display: flex; align-items: center; margin: -10px -12px 6px; min-height: 22px; padding: 3px 8px; background: var(--m, var(--ink)); border-bottom: 2px solid var(--ink); }
+.strip b { padding: 0 6px; border-radius: 4px; background: var(--cream); color: var(--ink); font-size: 11px; font-weight: 600; }
+.strip b:empty { display: none; }
+.bc.risky { background: repeating-linear-gradient(-45deg, #ffe2d6 0 10px, #ffd0bd 10px 20px); }
+.bc.risky .strip b { background: var(--ink); color: #ffd0bd; }
+.bc.side .pays { font-size: 16px; }
+
+/* The safe-or-risky chooser */
+.overlay.choose { pointer-events: auto; }
+.choice-box { position: relative; display: grid; justify-items: center; gap: 12px; padding: 16px; text-align: center; animation: choose-in 220ms var(--ease); }
+.choice-box h2 { font-size: clamp(26px, 4vw, 36px); line-height: 1.1; max-width: 560px; }
+.choice-box p { margin: 0 0 8px; color: var(--text-2); font-size: 18px; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; margin-bottom: 12px; }
+.bc.big { width: 230px; gap: 8px; padding: 16px 18px 18px; box-shadow: 6px 6px 0 var(--drop); cursor: pointer; transition: rotate 160ms var(--ease), transform 160ms var(--ease); }
+.bc.big .strip { margin: -16px -18px 8px; min-height: 32px; padding: 5px 12px; }
+.bc.big .strip b { font-size: 15px; }
+.bc.big .who { font-size: 18px; }
+.bc.big .who .face { width: 36px; height: 36px; }
+.bc.big .pays { font-size: 34px; }
+.bc.big.side .pays { font-size: 26px; }
+.bc.big .kind { font-size: 14px; line-height: 1.3; }
+.choices .bc:nth-child(1) { rotate: -3deg; }
+.choices .bc:nth-child(2) { rotate: 3deg; }
+.choices .bc:hover, .choices .bc:focus-visible { rotate: 0deg; transform: translateY(-8px); }
+@keyframes choose-in { from { opacity: 0; transform: scale(0.85); } }
+@media (max-width: 960px) {
+  .choices { gap: 16px; }
+  .bc.big { width: 150px; padding: 12px; }
+  .bc.big .strip { margin: -12px -12px 8px; }
+  .bc.big .pays { font-size: 24px; }
+}

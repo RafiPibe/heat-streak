@@ -337,15 +337,44 @@ function raceCard(c, attrs = '', cls = '') {
 }
 
 // A betting card someone holds.
-function betCard(b, cls = '') {
-  if (b.side) {
-    return `<div class="bc side ${cls}${b.risky ? ' risky' : ''}"><span class="who">Side bet</span><b>${b.side === 'yes' ? 'Yes' : 'No'}</b>
-      <span class="kind">${b.risky ? `Risky · ${money(b.pay * RISKY)} or −${money(b.pay)}` : `Safe · ${money(b.pay)}`}</span>${b.won != null ? won(b.won) : ''}</div>`;
-  }
-  const pays = b.risky ? riskyPays(b.pay) : b.pay;
-  return `<div class="bc ${cls}${b.risky ? ' risky' : ''}" style="--m:${MASCOTS[b.m].color}"><span class="who">${face(b.m)}${MASCOTS[b.m].name}</span>
-    <b class="num">${pays.join(' / ')}</b><span class="kind">${b.risky ? 'Risky' : 'Safe'}</span>${b.won != null ? won(b.won) : ''}</div>`;
+// The coloured strip on top says how the card was taken: Safe or Risky (blank while it's still on the table).
+const strip = (risky) => `<span class="strip"><b>${risky == null ? '' : risky ? 'Risky' : 'Safe'}</b></span>`;
+
+// A betting card. `b` is a held bet, or a card from the table when shown in the safe/risky chooser.
+function betCard(b, cls = '', tag = 'div', attrs = '') {
+  const side = !!b.side;
+  const head = side ? `<span class="who">Side bet</span><b>${b.side === 'yes' ? 'Yes' : 'No'}</b>` : `<span class="who">${face(b.m)}${MASCOTS[b.m].name}</span>`;
+  const pays = side
+    ? (b.risky ? `${money(b.pay * RISKY)} or −${money(b.pay)}` : money(b.pay))
+    : (b.risky ? riskyPays(b.pay) : b.pay).join(' / ');
+  return `<${tag} class="bc${side ? ' side' : ''}${b.risky ? ' risky' : ''} ${cls}" style="${side ? '' : `--m:${MASCOTS[b.m].color}`}" ${attrs}>
+    ${strip(b.risky)}${head}<b class="num pays">${pays}</b>${b.note ? `<span class="kind">${b.note}</span>` : ''}${b.won != null ? won(b.won) : ''}</${tag}>`;
 }
+
+// Tapping a card on the table: show it big as a safe card and a risky card, and let the player pick one.
+function openChoice() {
+  closeChoice();
+  const c = pick != null && takeable(state, pick);
+  if (!c) return;
+  const el = document.createElement('div');
+  el.className = 'overlay choose';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'Take this card safe or risky');
+  const safe = { ...c, risky: false, note: c.side ? 'Paid if you’re right, nothing if wrong' : 'Pays for 1st, 2nd or 3rd' };
+  const risky = { ...c, risky: true, note: c.side ? `Double if you’re right, lose ${money(c.pay)} if wrong` : 'Double for a win, +$2 for 2nd, nothing for 3rd' };
+  el.innerHTML = `<div class="scrim" data-act="close"></div><div class="choice-box">
+    <h2>${c.side ? `Side bet: ${esc(state.side.text)}` : `${MASCOTS[c.m].name}`}</h2>
+    <p>Pick a side</p>
+    <div class="choices">${betCard(safe, 'big', 'button', 'data-act="take" data-risky="0"')}${betCard(risky, 'big', 'button', 'data-act="take" data-risky="1"')}</div>
+    <button class="btn" data-act="close">Cancel</button></div>`;
+  app.append(el);
+  el.querySelector('.choices .bc').focus();
+}
+const closeChoice = () => document.querySelector('.choose')?.remove();
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.querySelector('.choose')) { pick = null; closeChoice(); }
+});
 const won = (n) => `<span class="won ${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${n > 0 ? '+' : ''}${money(n)}</span>`;
 
 // ---------- home ----------
@@ -428,6 +457,7 @@ function renderRoomShell() {
 function render(s = state) {
   if (!document.getElementById('board')) return; // left the room
   if (pick != null && (s.phase !== 'drafting' || s.draft[s.pick] !== me || !takeable(s, pick))) pick = null; // selection only lives during your turn
+  if (pick == null) closeChoice();
   document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${RACES}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
   paintBoard(document.getElementById('board'), s.mascots, s.fold);
   patch('ranks', s.phase === 'lobby' ? '' : ranks(s));
@@ -536,16 +566,12 @@ function market(s) {
     const inner = `<span class="who">${side ? 'Side bet' : `${face(key)}${MASCOTS[key].name}`}</span>
       ${side ? `<b>${key === 'yes' ? 'Yes' : 'No'}</b>` : ''}<b class="num pays">${pays}</b><span class="kind">${left} left</span>`;
     return `<div class="pile-of" data-left="${left}">${'<i></i>'.repeat(Math.max(0, left - 1))}
-      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${MASCOTS[key].color}`}" data-act="select" data-key="${key}" aria-pressed="${pick === key}" ${disabled ? 'disabled' : ''}>${inner}</button></div>`;
+      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${MASCOTS[key].color}`}" data-act="select" data-key="${key}" ${disabled ? 'disabled' : ''}>${strip(null)}${inner}</button></div>`;
   }).join('');
-  const sel = mine && pick != null ? takeable(s, pick) : null;
   return `<h2 class="title">${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
     <p class="muted">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · then ${upNext}` : ''}</p>
     <div class="market">${cards}</div>
-    ${sel ? `<div class="takes">
-      <button class="btn wide" data-act="take" data-risky="0">Safe · ${sel.side ? `${money(sel.pay)} if right` : sel.pay.map(money).join(' / ')}</button>
-      <button class="btn primary wide" data-act="take" data-risky="1">Risky · ${sel.side ? `${money(sel.pay * RISKY)} or −${money(sel.pay)}` : riskyPays(sel.pay).map(money).join(' / ')}</button>
-    </div>` : `<p class="muted">${mine ? 'Tap a card, then take it safe or risky' : 'Risky pays double for a win, a little more for 2nd and nothing for 3rd'}</p>`}`;
+    <p class="muted">${mine ? 'Tap a card to take it safe or risky' : 'Risky pays double for a win, a little more for 2nd and nothing for 3rd'}</p>`;
 }
 
 // Your corner of the table: your bets, your hand, the side bet and your money.
@@ -576,8 +602,9 @@ app.addEventListener('click', (e) => {
   if (!b || !state) return;
   sfx.click();
   switch (b.dataset.act) {
-    case 'select': pick = ['yes', 'no'].includes(b.dataset.key) ? b.dataset.key : Number(b.dataset.key); render(); break;
-    case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; break;
+    case 'select': pick = ['yes', 'no'].includes(b.dataset.key) ? b.dataset.key : Number(b.dataset.key); openChoice(); break;
+    case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; closeChoice(); break;
+    case 'close': pick = null; closeChoice(); break;
     case 'play': send({ type: 'play', i: Number(b.dataset.i) }); break;
     case 'start': case 'next': case 'reveal': send({ type: b.dataset.act }); break;
   }
