@@ -362,7 +362,7 @@ function patch(id, html) {
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
 }
 
-// Live standings: runners by distance (ties share a place), then whoever is out, latest out first.
+// Live standings: runners by distance (ties share a place), then whoever is out: the first one out is last.
 const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
 function ranks(s) {
   const order = s.placing ?? MASCOTS.map((_, i) => i).sort((a, b) => {
@@ -378,7 +378,7 @@ function ranks(s) {
     const x = s.mascots[i];
     const prev = s.mascots[order[k - 1]];
     if (k && !(s.placing == null && !x.out && !prev.out && prev.col === x.col)) place = k;
-    return `<li class="${x.out ? 'out' : ''}${place === 0 && solo ? ' lead' : ''}"><span class="ord">${x.out ? 'Out' : ORD[place]}</span>${face(i)}<span class="nm">${MASCOTS[i].name}</span></li>`;
+    return `<li class="${x.out ? 'out' : ''}${place === 0 && solo ? ' lead' : ''}" title="${x.out ? 'Knocked out' : ''}"><span class="ord">${ORD[place]}</span>${face(i)}<span class="nm">${MASCOTS[i].name}</span></li>`;
   }).join('');
 }
 

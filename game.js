@@ -139,7 +139,7 @@ export function apply(prev, msg, rng = Math.random) {
       if (s.step < s.pile.length) {
         playCard(s, s.pile[s.step]);
         s.step += 1;
-        if (s.winner != null || !s.mascots.some((x) => !x.out)) finishRace(s, rng);
+        if (s.winner != null || raceOver(s)) finishRace(s, rng);
       } else endRound(s, rng);
       break;
     case 'next':
@@ -228,7 +228,7 @@ function endRound(s, rng) {
   s.last = cut.length
     ? `${cut.map((x) => MASCOTS[s.mascots.indexOf(x)].name).join(' and ')} missed the checkpoint`
     : 'Everyone made the checkpoint';
-  if (!s.mascots.some((x) => !x.out)) return finishRace(s, rng);
+  if (raceOver(s)) return finishRace(s, rng);
   newRound(s, rng);
 }
 
@@ -296,6 +296,16 @@ function occupant(s, row, col) {
 }
 
 // Winner first, then runners by distance, then the out mascots, latest out first.
+// With one mascot left (or none) the race is decided: the last one standing strolls to the line.
+function raceOver(s) {
+  const running = s.mascots.filter((x) => !x.out);
+  if (running.length !== 1) return running.length === 0;
+  running[0].col = FINISH;
+  s.winner = s.mascots.indexOf(running[0]);
+  s.last = `${MASCOTS[s.winner].name} is the last one standing and runs home`;
+  return true;
+}
+
 function finishRace(s, rng) {
   const order = shuffle(MASCOTS.map((_, i) => i), rng).sort((a, b) => {
     if (a === s.winner) return -1;

@@ -209,3 +209,24 @@ console.log('ok');
   assert.equal(l.phase, 'revealing');
   console.log('leave ok');
 }
+
+// Last one standing runs home and wins; the first knocked out finishes last
+{
+  let w = draftAll(apply(newRoom('LAST', H, 'a'), { type: 'start', id: H }));
+  w = apply(w, { type: 'reveal', id: H });
+  w.pile = []; w.step = 0;
+  w.mascots.forEach((x, i) => { x.col = [5, 3, 1, 4, 0][i]; });
+  w = apply(w, { type: 'tick', id: H }); // line 1 cuts Toastie, Big Moose and Chili
+  assert.equal(w.phase, 'playing');
+  w = apply(w, { type: 'reveal', id: H });
+  w.pile = [{ kind: 'move', m: 3, n: 1, shift: 1 }, { kind: 'move', m: 0, n: 1 }]; w.step = 0;
+  w.mascots[3].row = 4; // Inky runs off the bottom edge
+  w = apply(w, { type: 'tick', id: H });
+  assert.equal(w.phase, 'results');
+  assert.equal(w.winner, 0);
+  assert.equal(w.mascots[0].col, FINISH);
+  assert.equal(w.placing[0], 0);
+  assert.equal(w.placing[1], 3); // last knocked out is 2nd
+  assert.deepEqual(w.placing.slice(2), [1, 2, 4]); // cut together, ordered by distance
+  console.log('last standing ok');
+}
