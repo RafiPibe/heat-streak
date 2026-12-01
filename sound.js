@@ -58,6 +58,8 @@ export const sfx = {
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.28, { type: 'square', vol: 0.07, at: i * 0.13 })),
   turn: () => { tone(880, 0.1, { vol: 0.14 }); tone(1320, 0.14, { vol: 0.14, at: 0.1 }); },
   coin: () => { tone(1250, 0.08, { type: 'square', vol: 0.06 }); tone(1650, 0.16, { type: 'square', vol: 0.06, at: 0.08 }); },
+  // A riffle: lots of quick card flicks.
+  shuffle: () => { for (let i = 0; i < 16; i++) noise(0.025, { freq: 3000 + Math.random() * 1500, vol: 0.12, at: i * 0.022 }); },
   click: () => tone(700, 0.04, { type: 'triangle', vol: 0.06 }),
   // Snare roll that swells, hits about every 45 ms.
   drumroll: (dur) => {

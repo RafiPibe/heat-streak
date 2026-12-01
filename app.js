@@ -26,6 +26,7 @@ let online = new Set(); // player ids with an open tab, from realtime presence
 let presenceReady = false;
 const offSince = {};
 const GRACE = 10000; // how long someone can be gone (a refresh, a blip) before the game moves on without them
+let playedFrom = null; // where the race card you just played sat in your hand
 let pick = null; // betting card selected in the draft: a mascot index, 'yes' or 'no'
 
 const isHost = () => state?.hostId === me;
@@ -86,8 +87,8 @@ async function dispatch(msg) {
 
 function raceClock() {
   const racing = isHost() && state?.phase === 'revealing';
-  // The first flip waits for everyone's countdown, then there's room for each card to pop up and land.
-  if (racing && !timer) timer = setTimeout(() => { timer = setInterval(() => dispatch({ type: 'tick', id: me }), 2400); }, 5800);
+  // The first flip waits for everyone's shuffle and countdown, then there's room for each card to pop up and land.
+  if (racing && !timer) timer = setTimeout(() => { timer = setInterval(() => dispatch({ type: 'tick', id: me }), 2400); }, 9200);
   if (!racing && timer) { clearTimeout(timer); clearInterval(timer); timer = null; }
 }
 
@@ -141,7 +142,9 @@ async function present(next) {
   const prev = shown;
   const card = flippedCard(prev, next);
   if (card) await flyCard(card);
+  if (prev?.phase === 'playing' && next.phase === 'revealing') await shuffleIn(prev, next);
   render(next);
+  if (prev?.phase === 'playing' && next.phase === 'playing' && prev.round === next.round) await dealIn(prev, next);
   shown = next;
   if (prev && next.phase === 'drafting' && (prev.phase !== 'drafting' || prev.race !== next.race)) await raceIntro(next);
   if (prev && prev.phase === 'playing' && next.phase === 'revealing') await countdown(next);
@@ -267,6 +270,84 @@ async function countdown(s) {
     await wait(750);
   }
   await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).finished;
+  layer.remove();
+}
+
+// Who slipped a card in between two states.
+const newlyPlayed = (a, b) => Object.keys(b.players).filter((id) => b.players[id].played && b.players[id].played !== 'pass' && !a.players[id]?.played);
+
+// A card just went into the pile: yours slides over from your hand, other people's pop in face down.
+async function dealIn(a, b) {
+  for (const id of newlyPlayed(a, b)) {
+    const el = document.querySelector(`.row8 [data-pid="${id}"]`);
+    if (!el) continue;
+    sfx.place();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) continue;
+    const from = id === me ? playedFrom : null;
+    const r = el.getBoundingClientRect();
+    el.animate(from
+      ? [{ transform: `translate(${from.left - r.left}px, ${from.top - r.top}px) scale(${from.width / r.width})` }, { transform: 'none' }]
+      : [{ transform: 'translateY(-40px) scale(0.6)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 420, easing: 'cubic-bezier(0.3, 0, 0.2, 1.2)' });
+  }
+  playedFrom = null;
+}
+
+// Everyone's in: the 8 race cards and the played ones slide together, flip face down, get shuffled, and go to the pile.
+async function shuffleIn(a, b) {
+  render({ ...b, phase: 'playing' }); // the row with every card in, including the last one just played
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cards = [...document.querySelectorAll('.row8 > .rc')];
+  if (!cards.length) return;
+  const layer = document.createElement('div');
+  layer.className = 'overlay intro';
+  layer.innerHTML = '<div class="scrim"></div>';
+  document.body.append(layer);
+  layer.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  const clones = cards.map((el, i) => {
+    const r = el.getBoundingClientRect();
+    const c = el.cloneNode(true);
+    Object.assign(c.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: 0, rotate: '0deg' });
+    layer.append(c);
+    el.style.visibility = 'hidden';
+    // Where this card sits in the stack in the middle of the screen.
+    return { c, r, home: `translate(${cx - r.left - r.width / 2 - i}px, ${cy - r.top - r.height / 2 - i}px)`, spin: (Math.random() - 0.5) * 10 };
+  });
+  // Slide together.
+  await Promise.all(clones.map(({ c, home, spin }, i) => c.animate([{ transform: 'none' }, { transform: `${home} rotate(${spin}deg) scale(1.3)` }],
+    { duration: 480, delay: i * 45, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }).finished));
+  sfx.place();
+  // Flip face down.
+  await Promise.all(clones.map(({ c, home, spin }) => c.animate([{ transform: `${home} rotate(${spin}deg) scale(1.3)` }, { transform: `${home} rotate(${spin}deg) scale(0, 1.3)` }], { duration: 140, fill: 'forwards' }).finished));
+  for (const { c } of clones) { c.className = 'rc back small'; c.innerHTML = ''; }
+  await Promise.all(clones.map(({ c, home, spin }) => c.animate([{ transform: `${home} rotate(${spin}deg) scale(0, 1.3)` }, { transform: `${home} rotate(${spin}deg) scale(1.3)` }], { duration: 140, fill: 'forwards' }).finished));
+  // Riffle three times: split left and right, then back together in a new order.
+  for (let k = 0; k < 3; k++) {
+    sfx.shuffle();
+    await Promise.all(clones.map(({ c, home, spin }, i) => {
+      const side = (i + k) % 2 ? 1 : -1;
+      return c.animate([
+        { transform: `${home} rotate(${spin}deg) scale(1.3)` },
+        { transform: `${home} translateX(${side * 70}px) rotate(${spin + side * 8}deg) scale(1.3)` },
+        { transform: `${home} rotate(${spin}deg) scale(1.3)` },
+      ], { duration: 420, easing: 'ease-in-out', fill: 'forwards' }).finished;
+    }));
+    clones.forEach(({ c }) => (c.style.zIndex = Math.floor(Math.random() * clones.length)));
+  }
+  // Then the whole stack goes to the pile.
+  render(b);
+  const pileEl = document.querySelector('#stage .pile');
+  const t = pileEl?.getBoundingClientRect();
+  if (pileEl) pileEl.style.visibility = 'hidden';
+  layer.firstChild.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' });
+  await Promise.all(clones.map(({ c, r, home, spin }, i) => {
+    const to = t ? `translate(${t.left + t.width / 2 - r.left - r.width / 2}px, ${t.top + t.height / 2 - r.top - r.height / 2}px) scale(${t.width / r.width})` : `${home} scale(0.5)`;
+    return c.animate([{ transform: `${home} rotate(${spin}deg) scale(1.3)` }, { transform: `${to} rotate(${spin / 2}deg)` }],
+      { duration: 460, delay: i * 25, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }).finished;
+  }));
+  sfx.place();
+  if (pileEl) pileEl.style.visibility = '';
   layer.remove();
 }
 
@@ -563,7 +644,7 @@ function stage(s) {
     case 'drafting': return market(s);
     case 'playing': {
       const waiting = Object.values(s.players).filter((q) => !q.played).length;
-      return `<div class="deal">${pile(s.base.length)}<div><h2>Slip a card in</h2><p class="muted">${s.base.length} race cards are face down. Everyone adds a card from their hand or passes, then the pile gets shuffled</p></div></div>
+      return `<div><h2 class="title">Slip a card in</h2><p class="muted">Everyone adds a card from their hand to the ${s.base.length} race cards below, or passes. Then they all get shuffled into the pile</p></div>
         ${host && waiting ? `<button class="btn wide" data-act="reveal">Reveal now · ${waiting} still choosing</button>` : ''}`;
     }
     case 'revealing': {
@@ -632,6 +713,10 @@ function market(s) {
     <p class="muted">${mine ? 'Tap a card to take it safe or risky' : 'Risky pays double for a win, a little more for 2nd and nothing for 3rd'}</p>`;
 }
 
+// Cards slipped in this round: yours face up, everyone else's face down.
+const playedRow = (s) => Object.entries(s.players).filter(([, q]) => q.played && q.played !== 'pass')
+  .map(([id, q]) => (id === me ? raceCard(q.played, `disabled data-pid="${id}"`, 'small') : `<span class="rc back small" data-pid="${id}" title="${esc(q.name)}'s card"></span>`)).join('');
+
 // Your corner of the table: your bets, your hand, the side bet and your money.
 function corner(s, p) {
   // One hand for the whole race: what you play is gone, nothing is dealt after the draft.
@@ -648,16 +733,16 @@ function corner(s, p) {
     const passed = p.played === 'pass';
     const title = passed ? (p.hand.length ? 'You passed this round' : 'No cards left, you sit this round out')
       : s.phase === 'playing' && waiting ? `Your card is in · waiting for ${waiting}` : 'Your card is in the pile';
-    hand = `<div class="group"><h3>${title}</h3><div class="hand">${passed ? '' : raceCard(p.played, 'disabled', 'in-pile')}${cards(() => 'disabled')}</div></div>`;
+    hand = `<div class="group"><h3>${title}</h3><div class="hand">${passed || s.phase === 'playing' ? '' : raceCard(p.played, 'disabled', 'in-pile')}${cards(() => 'disabled')}</div></div>`;
   }
   const bets = p.bets.length
     ? p.bets.map((b) => betCard(b)).join('')
     : `<div class="bc empty">${s.phase === 'drafting' ? 'Your betting cards land here' : 'No bets this race'}</div>`;
   return `
-    ${s.phase === 'drafting' ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small')).join('')}<div class="sticky side-slot"><small>The side bet is</small><b>${s.side.text}</b></div></div></div>` : ''}
+    ${['drafting', 'playing'].includes(s.phase) ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small')).join('')}${s.phase === 'playing' ? playedRow(s) : ''}<div class="sticky side-slot"><small>The side bet is</small><b>${s.side.text}</b></div></div></div>` : ''}
     <div class="group"><h3>Your betting cards</h3><div class="bets">${bets}</div></div>
     ${hand}
-    ${s.side && !['over', 'results', 'drafting'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${s.side.text}</b></div>` : ''}
+    ${s.side && !['over', 'results', 'drafting', 'playing'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${s.side.text}</b></div>` : ''}
     <div class="wallet"><h3>${esc(p.name)}${isHost() ? ' · host' : ''}</h3><span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span>
       ${s.phase === 'results' && p.bets.length ? won(p.delta) : ''}</div>`;
 }
@@ -670,7 +755,7 @@ app.addEventListener('click', (e) => {
     case 'select': pick = ['yes', 'no'].includes(b.dataset.key) ? b.dataset.key : Number(b.dataset.key); openChoice(); break;
     case 'take': send({ type: 'take', card: pick, risky: b.dataset.risky === '1' }); pick = null; closeChoice(); break;
     case 'close': pick = null; closeChoice(); break;
-    case 'play': send({ type: 'play', i: Number(b.dataset.i) }); break;
+    case 'play': playedFrom = b.getBoundingClientRect(); send({ type: 'play', i: Number(b.dataset.i) }); break;
     case 'pass': send({ type: 'pass' }); break;
     case 'rule': {
       const opts = RULE_OPTIONS[b.dataset.key];

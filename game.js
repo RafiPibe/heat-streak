@@ -289,7 +289,10 @@ export function playCard(s, c) {
   s.last = text;
   for (let k = 0; k < steps; k++) {
     const next = x.col + dir;
-    if (next < 0) break;
+    if (next < s.fold) { // behind the start, or off the folded-up back of the board
+      if (s.fold && rulesOf(s).edges === 'out') return runOff(s, x, name, 'fell off the back of the board');
+      break;
+    }
     if (next >= FINISH) { x.col = FINISH; x.done = placed(s); s.last = `${name} crossed the line in ${ORD[x.done]}`; return; }
     const hit = occupant(s, x.row, next);
     if (hit != null) return bump(s, x, hit);
@@ -301,16 +304,17 @@ export function playCard(s, c) {
     const { edges } = rulesOf(s);
     if (edges === 'wall') { s.last = `${name} bounced off the rail`; return; }
     if (edges === 'wrap') row = (row + ROWS) % ROWS;
-    else {
-      s.outSeq += 1;
-      x.out = { kind: 'dnf', at: s.outSeq };
-      s.last = `${name} ran off the track`;
-      return;
-    }
+    else return runOff(s, x, name, 'ran off the track');
   }
   const hit = occupant(s, row, x.col);
   if (hit != null) return bump(s, x, hit);
   x.row = row;
+}
+
+function runOff(s, x, name, how) {
+  s.outSeq += 1;
+  x.out = { kind: 'dnf', at: s.outSeq };
+  s.last = `${name} ${how}`;
 }
 
 function bump(s, x, hit) {
@@ -327,7 +331,7 @@ function playGlobal(s, c) {
   for (const x of movers) {
     for (let k = 0; k < (x.tripped ? 1 : c.n); k++) {
       const next = x.col + x.facing;
-      if (next < 0 || next >= FINISH || occupant(s, x.row, next) != null) break;
+      if (next < s.fold || next >= FINISH || occupant(s, x.row, next) != null) break;
       x.col = next;
     }
   }

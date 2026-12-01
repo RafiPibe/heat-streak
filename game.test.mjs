@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { apply, newRoom, playCard, betPayout, RACES, ROUNDS, FINISH, START_MONEY } from './game.js';
 
 const H = 'host', G = 'guest';
-const board = (...mascots) => ({ mascots: mascots.map(([row, col, extra]) => ({ row, col, facing: 1, tripped: false, out: null, ...extra })), outSeq: 0, winner: null });
+const board = (...mascots) => ({ mascots: mascots.map(([row, col, extra]) => ({ row, col, facing: 1, tripped: false, out: null, ...extra })), outSeq: 0, winner: null, fold: 0 });
 const at = (x) => [x.row, x.col];
 
 // Plain move, and moving back stops at the start line
@@ -18,6 +18,15 @@ playCard(b, { kind: 'move', m: 1, n: 2, shift: 1 });
 assert.deepEqual(at(b.mascots[1]), [2, 2]);
 playCard(b, { kind: 'move', m: 0, n: 1, shift: -1 });
 assert.equal(b.mascots[0].out.kind, 'dnf');
+
+// Backing off the folded-up part of the board is a DNF, Everyone cards just stop at the edge
+b = { ...board([0, 5], [2, 4]), fold: 4 };
+playCard(b, { kind: 'move', m: 0, n: -2 });
+assert.equal(b.mascots[0].out.kind, 'dnf');
+b.mascots[1].facing = -1;
+playCard(b, { kind: 'all', n: 2 });
+assert.deepEqual(at(b.mascots[1]), [2, 4]);
+assert.equal(b.mascots[1].out, null);
 
 // Bump: mover stops behind and trips, the other is fine. Tripped moves 1 until Recover.
 b = board([0, 2], [0, 4]);
