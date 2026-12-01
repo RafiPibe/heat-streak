@@ -502,6 +502,68 @@ addEventListener('keydown', (e) => {
 });
 const won = (n) => `<span class="won ${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${n > 0 ? '+' : ''}${money(n)}</span>`;
 
+// ---------- how to play ----------
+
+const HOWTO = [
+  ['1-lobby', 'Bet on the mascots', `Five mascots race and nobody plays one. You bet on who places, then nudge the race with cards. Everyone starts with $10, and whoever has the most money after the last race wins. The host can change the house rules in the lobby before starting.`],
+  ['2-cards', 'Meet this race', `Each race opens with 8 race cards dealt face up, so everyone knows some of the moves coming. Then the side bet for this race is drawn, and you get a hand of 3 race cards to keep for the whole race.`],
+  ['3-bet', 'Draft two betting cards', `Take turns picking betting cards, one at a time, going round the table and then back. Each mascot has 3 cards, and the first one pays most. Take it safe (pays for 1st, 2nd or 3rd) or risky (double for a win, +$2 for 2nd, nothing for 3rd). You can also take one Yes or No card on the side bet. Risky doubles it, but you lose the amount if you're wrong.`],
+  ['4-play', 'Slip a card in', `Each round, add one card from your hand to the 8 race cards, or pass and save it. Your hand has to last all 3 rounds. Nothing is dealt again until the next race. Other players' cards stay face down.`],
+  ['5-shuffle', 'Shuffle and race', `Once everyone is in, all the cards get shuffled into one pile. Then they're flipped one by one, and each one moves its mascot.`],
+  ['6-reveal', 'Read the cards', `+2 or +3 moves forward and −1 or −2 moves back. "Left" or "right" also changes lane. Off the side of the track is out. Star jumps to the next star. Spin turns the mascot around. Running into someone trips you, and a tripped mascot only moves 1 until a Recover card. Pink Everyone cards move the whole pack, but can't finish the race or trip anyone.`],
+  ['7-fold', 'Lines and the fold', `After round 1 and round 2, anyone behind the line is out, and the track behind it folds away. Backing off the folded edge is out too. The first mascot out places last. If only one is left running, it walks home in 1st.`],
+  ['8-payout', 'Get paid', `Crossing the finish locks in a place, and the race runs until every place is settled. Then your betting cards pay out and the next race begins.`],
+];
+
+function openHowTo() {
+  if (document.querySelector('.howto')) return;
+  let at = 0;
+  const back = document.activeElement;
+  const el = document.createElement('div');
+  el.className = 'overlay howto';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'How to play');
+  el.innerHTML = `<div class="scrim" data-how="close"></div><div class="how-box">
+    <div class="how-top"><ol class="how-bar">${HOWTO.map((_, i) => `<li><button data-how="${i}" aria-label="Step ${i + 1}"></button></li>`).join('')}</ol>
+      <button class="btn small" data-how="close">Close</button></div>
+    <img class="how-img" alt="">
+    <div class="how-text"><small class="num"></small><h2></h2><p></p></div>
+    <div class="how-nav"><button class="btn" data-how="prev">Back</button><button class="btn primary" data-how="next">Next</button></div></div>`;
+  document.body.append(el);
+  const close = () => { el.remove(); removeEventListener('keydown', key); back?.focus?.(); };
+  const go = (i) => {
+    if (i >= HOWTO.length) return close();
+    at = Math.max(0, i);
+    const [img, title, text] = HOWTO[at];
+    el.querySelector('.how-img').src = `howto/${img}.jpg`;
+    el.querySelector('.how-img').alt = title;
+    el.querySelector('.how-text small').textContent = `Step ${at + 1} of ${HOWTO.length}`;
+    el.querySelector('.how-text h2').textContent = title;
+    el.querySelector('.how-text p').textContent = text;
+    el.querySelectorAll('.how-bar button').forEach((b, k) => { b.classList.toggle('done', k <= at); b.toggleAttribute('aria-current', k === at); });
+    el.querySelector('[data-how=prev]').disabled = at === 0;
+    el.querySelector('[data-how=next]').textContent = at === HOWTO.length - 1 ? 'Got it' : 'Next';
+  };
+  const key = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'ArrowRight') go(at + 1);
+    if (e.key === 'ArrowLeft') go(at - 1);
+  };
+  addEventListener('keydown', key);
+  el.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-how]')?.dataset.how;
+    if (a == null) return;
+    sfx.click();
+    if (a === 'close') close();
+    else if (a === 'prev') go(at - 1);
+    else if (a === 'next') go(at + 1);
+    else go(Number(a));
+  });
+  go(0);
+  el.querySelector('[data-how=next]').focus();
+}
+
 // ---------- home ----------
 
 function renderHome(msg = '') {
@@ -511,6 +573,7 @@ function renderHome(msg = '') {
       <div class="intro">
         <h1>Heat Streak</h1>
         <p class="lede">Draft betting cards on five mascots, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.</p>
+        <button type="button" class="btn how-btn" id="howto">How to play</button>
         <form id="home" class="note-card" novalidate>
           <label for="name">Your name</label>
           <input class="field" id="name" maxlength="16" autocomplete="nickname" value="${esc(store.get('hs-name') ?? '')}">
@@ -532,6 +595,7 @@ function renderHome(msg = '') {
     { row: 0, col: 5, facing: 1 }, { row: 1, col: 7, facing: 1, tripped: true }, { row: 2, col: 3, facing: -1 },
     { row: 3, col: 6, facing: 1 }, { row: 2, col: 9, facing: 1 },
   ]);
+  document.getElementById('howto').addEventListener('click', openHowTo);
   const form = document.getElementById('home');
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -560,6 +624,7 @@ function renderRoomShell() {
       <span class="chip num" id="round"></span>
       <span class="tools">
         <button class="key" id="code" title="Copy invite link">${state.code}</button>
+        <button class="btn small" id="howto">How to play</button>
         <button class="btn small" id="sound" aria-pressed="${!isMuted()}">${isMuted() ? 'Sound off' : 'Sound on'}</button>
         <button class="btn small" id="leave">Leave</button>
       </span>
@@ -572,6 +637,7 @@ function renderRoomShell() {
     <section class="corner" id="corner"></section>`;
   document.getElementById('code').addEventListener('click', () => navigator.clipboard?.writeText(location.href));
   document.getElementById('leave').addEventListener('click', leave);
+  document.getElementById('howto').addEventListener('click', openHowTo);
   document.getElementById('sound').addEventListener('click', (e) => {
     setMuted(!isMuted());
     e.currentTarget.textContent = isMuted() ? 'Sound off' : 'Sound on';
