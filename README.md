@@ -73,6 +73,7 @@ Crossing the finish locks in a place, and the race runs until every place is set
 
 The host can change these in the lobby:
 
+- **Theme:** Classic mascots or Umamusume.
 - **Off the track:** going off the side knocks the mascot out, bounces it back, or wraps it round to the other side.
 - **Bumps trip:** on, or off so a bump just stops the mascot.
 - **Checkpoint lines:** on, or off so nobody gets cut.

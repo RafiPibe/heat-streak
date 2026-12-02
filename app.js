@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { apply, newRoom, cardText, MASCOTS, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, MAX_PLAYERS, RULE_OPTIONS, rulesOf, TIERS, RISKY, ORD, riskyPays, takeable, byPlace, betText } from './game.js';
+import { apply, newRoom, cardText, STARS, CHECKPOINTS, FINISH, ROWS, ROUNDS, MAX_PLAYERS, RULE_OPTIONS, rulesOf, themeOf, sideBetText, TIERS, RISKY, ORD, riskyPays, takeable, byPlace, betText } from './game.js';
+import { THEMES, THEME_IDS, DEFAULT_THEME, getTheme } from './themes.js';
 import { sfx, isMuted, setMuted } from './sound.js';
 
 // Shared floww project; Heat Streak only touches the heat_streak schema and heat-streak:* channels.
@@ -28,16 +29,22 @@ const offSince = {};
 const GRACE = 10000; // how long someone can be gone (a refresh, a blip) before the game moves on without them
 let playedFrom = null; // where the race card you just played sat in your hand
 let pick = null; // betting card selected in the draft: a mascot index, 'yes' or 'no'
+let prefTheme = THEMES[store.get('hs-theme')] ? store.get('hs-theme') : DEFAULT_THEME;
 
 const isHost = () => state?.hostId === me;
+const activeTheme = (s = state) => (s ? themeOf(s) : getTheme(prefTheme));
+const applyTheme = (theme) => {
+  document.documentElement.dataset.theme = theme.id;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.metaColor);
+};
 const money = (n) => `${n < 0 ? '−' : ''}$${Math.abs(n) % 1 ? Math.abs(n).toFixed(1) : Math.abs(n)}`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---------- network ----------
 
-async function enter(code, name, create) {
+async function enter(code, name, create, theme = prefTheme) {
   if (create) {
-    state = newRoom(code, me, name);
+    state = newRoom(code, me, name, theme);
     const { error } = await sb.from('rooms').insert({ code, state });
     if (error) return renderHome(error.code === '23505' ? 'That code is taken, try again' : error.message);
   } else {
@@ -141,7 +148,7 @@ function show(next) {
 async function present(next) {
   const prev = shown;
   const card = flippedCard(prev, next);
-  if (card) await flyCard(card);
+  if (card) await flyCard(card, { theme: themeOf(next) });
   if (prev?.phase === 'playing' && next.phase === 'revealing') await shuffleIn(prev, next);
   render(next);
   if (prev?.phase === 'playing' && next.phase === 'playing' && prev.round === next.round) await dealIn(prev, next);
@@ -157,28 +164,29 @@ async function payoutOverlay(s) {
   const p = s.players[me];
   if (!p?.bets.length) return;
   await wait(1400); // let the last move and the winner fanfare land first
+  const theme = themeOf(s);
   const up = p.delta > 0, down = p.delta < 0;
   const layer = document.createElement('div');
   layer.className = 'overlay intro payout';
   layer.innerHTML = `<div class="scrim"></div><div class="banner ${up ? 'up' : down ? 'down' : ''}">
-    <small>Race ${s.race} of ${rulesOf(s).races} · ${MASCOTS[s.winner].name} won</small>
+    <small>Race ${s.race} of ${rulesOf(s).races} · ${esc(theme.mascots[s.winner].name)} won</small>
     <h2>${up ? `You've won ${money(p.delta)}!` : down ? `You've lost ${money(-p.delta)}` : 'You broke even'}</h2>
-    <p>${p.bets.map((b) => `${betText(b)}: ${b.won > 0 ? '+' : ''}${money(b.won)}`).join(' · ')}</p>
+    <p>${p.bets.map((b) => `${esc(betText(b, theme))}: ${b.won > 0 ? '+' : ''}${money(b.won)}`).join(' · ')}</p>
     <p class="tap">Tap anywhere to carry on</p></div>`;
   document.body.append(layer);
   const [scrim, banner] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, fill: 'forwards' });
   banner.animate([{ transform: 'scale(0.5) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1.08) rotate(1deg)', opacity: 1, offset: 0.7 }, { transform: 'scale(1) rotate(-1deg)', opacity: 1 }], { duration: 420, easing: 'ease-out', fill: 'forwards' });
-  if (up) { sfx.confetti(); confetti(layer); } else if (down) sfx.aww();
+  if (up) { sfx.confetti(); confetti(layer, theme); } else if (down) sfx.aww();
   await Promise.race([wait(4200), new Promise((r) => layer.addEventListener('click', r, { once: true }))]);
   await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished;
   layer.remove();
 }
 
-// Paper confetti in the mascots' colours, tossed up and fluttering down.
-function confetti(layer) {
+// Paper confetti in the theme's colours, tossed up and fluttering down.
+function confetti(layer, theme = activeTheme()) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const colors = [...MASCOTS.map((m) => m.color), '#f6ecd6', '#ff8a5b'];
+  const colors = [...theme.mascots.map((m) => m.color), ...theme.confetti];
   for (let i = 0; i < 140; i++) {
     const bit = document.createElement('i');
     bit.className = 'confetti';
@@ -197,6 +205,7 @@ function confetti(layer) {
 // A new race: drum roll, the 8 race cards dealt into the row one by one, then the call to bet.
 async function raceIntro(s) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const theme = themeOf(s);
   const slots = [...document.querySelectorAll('.row8 > .rc')];
   const sideSlot = document.querySelector('.row8 > .side-slot');
   const handSlots = [...document.querySelectorAll('#corner .hand > .rc')];
@@ -204,7 +213,7 @@ async function raceIntro(s) {
   const layer = document.createElement('div');
   layer.className = 'overlay intro'; // blocks clicks until the intro is done
   layer.innerHTML = `<div class="scrim"></div><div class="banner"><small>Race ${s.race} of ${rulesOf(s).races}</small>
-    <h2>${s.race === 1 ? 'The game is about to begin' : 'The next race is about to begin'}</h2><p>Here are the mascots' moves</p></div>`;
+    <h2>${s.race === 1 ? 'The game is about to begin' : 'The next race is about to begin'}</h2><p>Here are the ${theme.nouns}' moves</p></div>`;
   document.body.append(layer);
   const [scrim, banner] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
@@ -215,7 +224,7 @@ async function raceIntro(s) {
   document.getElementById('corner')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   await banner.animate([{ transform: 'scale(1) rotate(-2deg)' }, { transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }], { duration: 400, easing: 'ease-in-out', fill: 'forwards' }).finished;
   for (const [k, c] of s.base.entries()) {
-    await flyCard(c, { target: slots[k], hold: 260, scrim: false });
+    await flyCard(c, { target: slots[k], hold: 260, scrim: false, theme });
     if (slots[k]) slots[k].style.visibility = '';
   }
   slots.forEach((el) => (el.style.visibility = ''));
@@ -226,7 +235,7 @@ async function raceIntro(s) {
     banner.animate([{ transform: 'translateY(-32vh) scale(0.7) rotate(-2deg)' }, { transform: 'translateY(-30vh) scale(0.76) rotate(2deg)' }], { duration: 300, fill: 'forwards' });
     await wait(500);
     for (const [k, c] of hand.entries()) {
-      await flyCard(c, { target: handSlots[k], hold: 380, scrim: false });
+      await flyCard(c, { target: handSlots[k], hold: 380, scrim: false, theme });
       if (handSlots[k]) handSlots[k].style.visibility = '';
     }
   }
@@ -237,7 +246,7 @@ async function raceIntro(s) {
   sfx.drumroll(1.6);
   await wait(1700);
   sfx.crash();
-  await flyCard(null, { target: sideSlot, hold: 1200, scrim: false, html: `<div class="sticky big-side"><small>The side bet is</small><b>${s.side.text}</b></div>` });
+  await flyCard(null, { target: sideSlot, hold: 1200, scrim: false, theme, html: `<div class="sticky big-side"><small>The side bet is</small><b>${esc(sideBetText(s.side, theme))}</b></div>` });
   if (sideSlot) sideSlot.style.visibility = '';
   const first = s.draft[0];
   banner.innerHTML = `<small>Betting cards</small><h2>It's time for the gamblers to bet!</h2>
@@ -356,12 +365,12 @@ const flippedCard = (a, b) => (b.step > 0 && ['revealing', 'results'].includes(b
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function flyCard(c, { target, hold = 560, scrim: dim = true, html } = {}) {
+async function flyCard(c, { target, hold = 560, scrim: dim = true, html, theme = activeTheme() } = {}) {
   sfx.flip();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || !document.getElementById('stage')) return;
   const layer = document.createElement('div');
   layer.className = 'overlay';
-  layer.innerHTML = `<div class="scrim"${dim ? '' : ' hidden'}></div>${html ?? raceCard(c, 'disabled tabindex="-1"', 'big')}`;
+  layer.innerHTML = `<div class="scrim"${dim ? '' : ' hidden'}></div>${html ?? raceCard(c, 'disabled tabindex="-1"', 'big', theme)}`;
   document.body.append(layer);
   const [scrim, el] = layer.children;
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: 'forwards' });
@@ -412,11 +421,28 @@ function sounds(a, b, card) {
 // ---------- pieces ----------
 
 const COLS = FINISH + 1;
-const FACES = ['pickles', 'toastie', 'moose', 'inky', 'chili'];
-const face = (m, cls = 'face') => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true"><use href="mascots.svg#${FACES[m]}"/></svg>`;
-const EVERYONE = { name: 'Everyone', color: '#e0528f' }; // pink: no mascot wears it
+const fragmentFrom = (html) => document.createRange().createContextualFragment(html);
 
-function boardHTML() {
+function face(m, cls = 'face', theme = activeTheme()) {
+  const item = theme.mascots[m];
+  if (!item) return '';
+  return item.img
+    ? `<img class="${cls} sprite" src="${item.img}" alt="" aria-hidden="true" draggable="false">`
+    : `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true"><use href="${item.svg}"/></svg>`;
+}
+
+function themePickerHTML(selectedId, { disabled = false, act = 'rule' } = {}) {
+  return `<div class="theme-picks">${THEME_IDS.map((id) => {
+    const t = THEMES[id];
+    const attr = act === 'rule' ? `data-act="rule" data-key="theme" data-value="${id}"` : `data-home-theme="${id}"`;
+    return `<button type="button" class="theme-opt" ${attr} aria-pressed="${selectedId === id}" ${disabled ? 'disabled' : ''}>
+      <span class="theme-title">${esc(t.name)}</span>
+      <span class="theme-cast">${t.mascots.map((_, i) => face(i, 'face', t)).join('')}</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function boardHTML(theme = activeTheme()) {
   const tiles = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
@@ -424,13 +450,23 @@ function boardHTML() {
       tiles.push(`<i class="tile${(r + c) % 2 ? ' alt' : ''}${c === FINISH ? ' finish' : ''}${star ? ' star' : ''}" data-c="${c}" style="--c:${c}"></i>`);
     }
   }
-  return `<div class="board"><div class="grid" style="--cols:${COLS}">${tiles.join('')}
+  return `<div class="board" data-theme="${theme.id}"><div class="grid" style="--cols:${COLS}">${tiles.join('')}
       ${CHECKPOINTS.map((c, i) => `<span class="line" data-c="${c}" style="--c:${c}"><b>Line ${i + 1}</b></span>`).join('')}
-      ${MASCOTS.map((m, i) => `<div class="piece" data-piece="${i}" title="${m.name}">${face(i)}<span class="tag"></span></div>`).join('')}
+      ${theme.mascots.map((m, i) => `<div class="piece" data-piece="${i}" title="${esc(m.name)}">${face(i, 'face', theme)}<span class="tag"></span></div>`).join('')}
     </div></div>`;
 }
 
-function paintBoard(root, mascots, fold = 0, lines = true) {
+function paintBoard(root, mascots, fold = 0, lines = true, theme = activeTheme()) {
+  const board = root.querySelector('.board');
+  if (board && board.dataset.theme !== theme.id) {
+    board.dataset.theme = theme.id;
+    theme.mascots.forEach((m, i) => {
+      const piece = board.querySelector(`[data-piece="${i}"]`);
+      if (!piece) return;
+      piece.title = m.name;
+      piece.querySelector('.face')?.replaceWith(fragmentFrom(face(i, 'face', theme)));
+    });
+  }
   // Columns behind a passed line fold up out of the way.
   root.querySelectorAll('.tile').forEach((t) => t.classList.toggle('folded', +t.dataset.c < fold));
   root.querySelectorAll('.line').forEach((l) => l.classList.toggle('passed', !lines || +l.dataset.c <= fold));
@@ -452,11 +488,11 @@ function statusOf(x) {
 }
 
 // A race card. Global cards have no mascot.
-function raceCard(c, attrs = '', cls = '') {
-  const m = MASCOTS[c.m] ?? EVERYONE;
+function raceCard(c, attrs = '', cls = '', theme = activeTheme()) {
+  const m = c.m != null ? theme.mascots[c.m] : theme.everyone;
   const all = c.kind === 'all';
   return `<button class="rc${all ? ' everyone' : ''} ${cls}" style="--m:${m.color}" ${attrs}>
-    <span class="who">${c.m != null ? face(c.m) : ''}${m.name}</span>
+    <span class="who">${c.m != null ? face(c.m, 'face', theme) : ''}${esc(m.name)}</span>
     <span class="act">${cardText(c)}${all ? '<small>No finish, no falling</small>' : ''}</span>
   </button>`;
 }
@@ -466,13 +502,14 @@ function raceCard(c, attrs = '', cls = '') {
 const strip = (risky) => `<span class="strip"><b>${risky == null ? '' : risky ? 'Risky' : 'Safe'}</b></span>`;
 
 // A betting card. `b` is a held bet, or a card from the table when shown in the safe/risky chooser.
-function betCard(b, cls = '', tag = 'div', attrs = '') {
+function betCard(b, cls = '', tag = 'div', attrs = '', theme = activeTheme()) {
   const side = !!b.side;
-  const head = side ? `<span class="who">Side bet</span><b>${b.side === 'yes' ? 'Yes' : 'No'}</b>` : `<span class="who">${face(b.m)}${MASCOTS[b.m].name}</span>`;
+  const m = side ? null : theme.mascots[b.m];
+  const head = side ? `<span class="who">Side bet</span><b>${b.side === 'yes' ? 'Yes' : 'No'}</b>` : `<span class="who">${face(b.m, 'face', theme)}${esc(m.name)}</span>`;
   const pays = side
     ? (b.risky ? `${money(b.pay * RISKY)} or −${money(b.pay)}` : money(b.pay))
     : (b.risky ? riskyPays(b.pay) : b.pay).join(' / ');
-  return `<${tag} class="bc${side ? ' side' : ''}${b.risky ? ' risky' : ''} ${cls}" style="${side ? '' : `--m:${MASCOTS[b.m].color}`}" ${attrs}>
+  return `<${tag} class="bc${side ? ' side' : ''}${b.risky ? ' risky' : ''} ${cls}" style="${side ? '' : `--m:${m.color}`}" ${attrs}>
     ${strip(b.risky)}${head}<b class="num pays">${pays}</b>${b.note ? `<span class="kind">${b.note}</span>` : ''}${b.won != null ? won(b.won) : ''}</${tag}>`;
 }
 
@@ -481,6 +518,7 @@ function openChoice() {
   closeChoice();
   const c = pick != null && takeable(state, pick);
   if (!c) return;
+  const theme = themeOf(state);
   const el = document.createElement('div');
   el.className = 'overlay choose';
   el.setAttribute('role', 'dialog');
@@ -489,9 +527,9 @@ function openChoice() {
   const safe = { ...c, risky: false, note: c.side ? 'Paid if you’re right, nothing if wrong' : 'Pays for 1st, 2nd or 3rd' };
   const risky = { ...c, risky: true, note: c.side ? `Double if you’re right, lose ${money(c.pay)} if wrong` : 'Double for a win, +$2 for 2nd, nothing for 3rd' };
   el.innerHTML = `<div class="scrim" data-act="close"></div><div class="choice-box">
-    <h2>${c.side ? `Side bet: ${esc(state.side.text)}` : `${MASCOTS[c.m].name}`}</h2>
+    <h2>${c.side ? `Side bet: ${esc(sideBetText(state.side, theme))}` : `${esc(theme.mascots[c.m].name)}`}</h2>
     <p>Pick a side</p>
-    <div class="choices">${betCard(safe, 'big', 'button', 'data-act="take" data-risky="0"')}${betCard(risky, 'big', 'button', 'data-act="take" data-risky="1"')}</div>
+    <div class="choices">${betCard(safe, 'big', 'button', 'data-act="take" data-risky="0"', theme)}${betCard(risky, 'big', 'button', 'data-act="take" data-risky="1"', theme)}</div>
     <button class="btn" data-act="close">Cancel</button></div>`;
   app.append(el);
   el.querySelector('.choices .bc').focus();
@@ -566,17 +604,34 @@ function openHowTo() {
 
 // ---------- home ----------
 
+function renderHomePreview(theme) {
+  const preview = document.getElementById('preview');
+  if (!preview) return;
+  preview.innerHTML = `${boardHTML(theme)}
+    <div class="fan">${raceCard({ kind: 'move', m: 4, n: 3, shift: 1 }, 'tabindex="-1"', '', theme)}${raceCard({ kind: 'star', m: 3 }, 'tabindex="-1"', '', theme)}${raceCard({ kind: 'all', n: 2 }, 'tabindex="-1"', '', theme)}</div>`;
+  paintBoard(preview, [
+    { row: 0, col: 5, facing: 1 }, { row: 1, col: 7, facing: 1, tripped: true }, { row: 2, col: 3, facing: -1 },
+    { row: 3, col: 6, facing: 1 }, { row: 2, col: 9, facing: 1 },
+  ], 0, true, theme);
+}
+
 function renderHome(msg = '') {
+  const theme = getTheme(prefTheme);
+  applyTheme(theme);
   const code = location.hash.slice(1).toUpperCase();
   app.innerHTML = `
     <section class="home">
       <div class="intro">
         <h1>Heat Streak</h1>
-        <p class="lede">Draft betting cards on five mascots, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.</p>
+        <p class="lede">Draft betting cards on five ${theme.nouns}, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.</p>
         <button type="button" class="btn how-btn" id="howto">How to play</button>
         <form id="home" class="note-card" novalidate>
           <label for="name">Your name</label>
           <input class="field" id="name" maxlength="16" autocomplete="nickname" value="${esc(store.get('hs-name') ?? '')}">
+          <div class="theme-field">
+            <label>Theme</label>
+            ${themePickerHTML(theme.id, { act: 'home-theme' })}
+          </div>
           <button class="btn primary wide" name="create">Create room</button>
           <span class="or">or join a friend</span>
           <div class="join">
@@ -586,17 +641,24 @@ function renderHome(msg = '') {
           <p class="error" role="alert">${esc(msg)}</p>
         </form>
       </div>
-      <div class="showcase" id="preview" aria-hidden="true">
-        ${boardHTML()}
-        <div class="fan">${raceCard({ kind: 'move', m: 4, n: 3, shift: 1 }, 'tabindex="-1"')}${raceCard({ kind: 'star', m: 3 }, 'tabindex="-1"')}${raceCard({ kind: 'all', n: 2 }, 'tabindex="-1"')}</div>
-      </div>
+      <div class="showcase" id="preview" aria-hidden="true"></div>
     </section>`;
-  paintBoard(document.getElementById('preview'), [
-    { row: 0, col: 5, facing: 1 }, { row: 1, col: 7, facing: 1, tripped: true }, { row: 2, col: 3, facing: -1 },
-    { row: 3, col: 6, facing: 1 }, { row: 2, col: 9, facing: 1 },
-  ]);
+  renderHomePreview(theme);
   document.getElementById('howto').addEventListener('click', openHowTo);
   const form = document.getElementById('home');
+  form.querySelectorAll('[data-home-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.click();
+      prefTheme = btn.dataset.homeTheme;
+      store.set('hs-theme', prefTheme);
+      const t = getTheme(prefTheme);
+      applyTheme(t);
+      form.querySelectorAll('[data-home-theme]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.homeTheme === t.id));
+      const lede = document.querySelector('.home .lede');
+      if (lede) lede.textContent = `Draft betting cards on five ${t.nouns}, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.`;
+      renderHomePreview(t);
+    });
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const name = form.querySelector('#name').value.trim();
@@ -605,7 +667,7 @@ function renderHome(msg = '') {
     if (!name) return renderHome('Add your name first');
     if (join && !/^[A-Z]{4}$/.test(code)) return renderHome('Room codes are four letters');
     form.querySelectorAll('button').forEach((b) => (b.disabled = true));
-    enter(code, name, !join);
+    enter(code, name, !join, prefTheme);
   });
 }
 
@@ -618,6 +680,8 @@ function randomCode() {
 
 // The board is built once so pieces can glide between tiles; everything else re-renders.
 function renderRoomShell() {
+  const theme = activeTheme();
+  applyTheme(theme);
   app.innerHTML = `
     <header class="top">
       <span class="logo">Heat Streak</span>
@@ -631,7 +695,7 @@ function renderRoomShell() {
     </header>
     <div class="topline"><ol class="ranks" id="ranks" aria-label="Standings"></ol><div class="seats" id="seats"></div></div>
     <main class="table">
-      <section class="play" id="board" aria-label="Race track">${boardHTML()}<p class="caption" aria-live="polite"><span id="status"></span><span id="last"></span></p></section>
+      <section class="play" id="board" aria-label="Race track">${boardHTML(theme)}<p class="caption" aria-live="polite"><span id="status"></span><span id="last"></span></p></section>
       <section class="stage" id="stage"></section>
     </main>
     <section class="corner" id="corner"></section>`;
@@ -647,10 +711,12 @@ function renderRoomShell() {
 
 function render(s = state) {
   if (!document.getElementById('board')) return; // left the room
+  const theme = themeOf(s);
+  applyTheme(theme);
   if (pick != null && (s.phase !== 'drafting' || s.draft[s.pick] !== me || !takeable(s, pick))) pick = null; // selection only lives during your turn
   if (pick == null) closeChoice();
   document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${rulesOf(s).races}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
-  paintBoard(document.getElementById('board'), s.mascots, s.fold, rulesOf(s).lines);
+  paintBoard(document.getElementById('board'), s.mascots, s.fold, rulesOf(s).lines, theme);
   patch('ranks', s.phase === 'lobby' ? '' : ranks(s));
   document.getElementById('status').textContent =
     { lobby: 'Waiting to start', drafting: 'Drafting bets', playing: 'Choosing cards', revealing: `Card ${s.step} of ${s.pile.length}`, results: 'Finished', over: 'Game over' }[s.phase];
@@ -668,7 +734,8 @@ function patch(id, html) {
 
 // Live standings: runners by distance (ties share a place), then whoever is out: the first one out is last.
 function ranks(s) {
-  const order = s.placing ?? MASCOTS.map((_, i) => i).sort(byPlace(s));
+  const theme = themeOf(s);
+  const order = s.placing ?? theme.mascots.map((_, i) => i).sort(byPlace(s));
   const running = (x) => !x.out && x.done == null;
   let place = 0;
   const [a, b] = order.map((i) => s.mascots[i]);
@@ -677,11 +744,12 @@ function ranks(s) {
     const x = s.mascots[i];
     const prev = s.mascots[order[k - 1]];
     if (k && !(s.placing == null && running(x) && running(prev) && prev.col === x.col)) place = k;
-    return `<li class="${x.out ? 'out' : ''}${place === 0 && solo ? ' lead' : ''}" title="${x.out ? 'Knocked out' : ''}"><span class="ord">${ORD[place]}</span>${face(i)}<span class="nm">${MASCOTS[i].name}</span></li>`;
+    return `<li class="${x.out ? 'out' : ''}${place === 0 && solo ? ' lead' : ''}" title="${x.out ? 'Knocked out' : ''}"><span class="ord">${ORD[place]}</span>${face(i, 'face', theme)}<span class="nm">${esc(theme.mascots[i].name)}</span></li>`;
   }).join('');
 }
 
 function seats(s) {
+  const theme = themeOf(s);
   return s.order.filter((id) => s.players[id] && id !== me).map((id) => {
     const p = s.players[id];
     const away = presenceReady && !online.has(id);
@@ -693,7 +761,7 @@ function seats(s) {
         <span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}${s.phase === 'results' && p.delta ? ` ${won(p.delta)}` : ''}</span></div>
       <div class="minis">${p.bets.map((b) => b.side
         ? `<span class="mini side${b.risky ? ' risky' : ''}">${b.side === 'yes' ? 'Yes' : 'No'}</span>`
-        : `<span class="mini${b.risky ? ' risky' : ''}" style="--m:${MASCOTS[b.m].color}" title="${MASCOTS[b.m].name} ${b.risky ? 'risky' : 'safe'}">${face(b.m)}</span>`).join('')}</div>
+        : `<span class="mini${b.risky ? ' risky' : ''}" style="--m:${theme.mascots[b.m].color}" title="${esc(theme.mascots[b.m].name)} ${b.risky ? 'risky' : 'safe'}">${face(b.m, 'face', theme)}</span>`).join('')}</div>
     </div>`;
   }).join('');
 }
@@ -702,6 +770,7 @@ function seats(s) {
 function stage(s) {
   const host = isHost();
   const hostName = esc(s.players[s.hostId]?.name ?? 'the host');
+  const theme = themeOf(s);
   switch (s.phase) {
     case 'lobby':
       return `<div class="sticky big"><small>Room code</small><b class="num">${s.code}</b>Send it to your friends, or click the code up top to copy the link</div>
@@ -716,14 +785,14 @@ function stage(s) {
     case 'revealing': {
       const c = s.pile[s.step - 1];
       const line = rulesOf(s).lines && CHECKPOINTS[s.round - 1];
-      return `<div class="deal">${pile(s.pile.length - s.step)}${c ? raceCard(c, 'disabled', 'flipped') : '<span class="rc back flipped"></span>'}</div>
+      return `<div class="deal">${pile(s.pile.length - s.step)}${c ? raceCard(c, 'disabled', 'flipped', theme) : '<span class="rc back flipped"></span>'}</div>
         <p class="muted">${line ? `After this round, anyone behind line ${s.round} is out` : s.round < ROUNDS ? `Round ${s.round} of ${ROUNDS}` : 'Last round. Whoever hasn’t finished is placed by distance'}</p>`;
     }
     case 'results': {
       const last = s.race >= rulesOf(s).races;
-      return `<div class="winner" style="--m:${MASCOTS[s.winner].color}">${face(s.winner, 'face big')}<h2>${MASCOTS[s.winner].name} wins</h2></div>
-        <ol class="placing">${s.placing.slice(1).map((i) => `<li>${face(i)}<span>${MASCOTS[i].name}</span><span class="muted">${statusOf(s.mascots[i])}</span></li>`).join('')}</ol>
-        <div class="sticky">Side bet: ${s.side.text} · <b>${s.yes ? 'Yes' : 'No'}</b></div>
+      return `<div class="winner" style="--m:${theme.mascots[s.winner].color}">${face(s.winner, 'face big', theme)}<h2>${esc(theme.mascots[s.winner].name)} wins</h2></div>
+        <ol class="placing">${s.placing.slice(1).map((i) => `<li>${face(i, 'face', theme)}<span>${esc(theme.mascots[i].name)}</span><span class="muted">${statusOf(s.mascots[i])}</span></li>`).join('')}</ol>
+        <div class="sticky">Side bet: ${esc(sideBetText(s.side, theme))} · <b>${s.yes ? 'Yes' : 'No'}</b></div>
         ${host ? `<button class="btn primary wide" data-act="next">${last ? 'Final standings' : 'Next race'}</button>` : `<p class="muted">${hostName} starts the next race</p>`}`;
     }
     case 'over': {
@@ -746,10 +815,15 @@ const RULE_TEXT = {
 };
 function houseRules(s, host) {
   const r = rulesOf(s);
+  const theme = themeOf(s);
+  const ruleText = (key, val) => (key === 'globals' && !val ? `Only single-${theme.noun} cards` : RULE_TEXT[key][val][1]);
   return `<div class="rules"><h3>House rules${host ? '' : ` · set by ${esc(s.players[s.hostId]?.name ?? 'the host')}`}</h3>
-    ${Object.entries(RULE_OPTIONS).map(([key, opts]) => `<div class="rule"><span class="rule-name">${RULE_TEXT[key].label}</span>
+    <div class="rule theme-rule"><span class="rule-name">Theme</span>
+      ${themePickerHTML(r.theme, { disabled: !host, act: 'rule' })}
+      <small>${esc(theme.desc)}</small></div>
+    ${Object.entries(RULE_OPTIONS).filter(([key]) => key !== 'theme').map(([key, opts]) => `<div class="rule"><span class="rule-name">${RULE_TEXT[key].label}</span>
       <span class="seg">${opts.map((v) => `<button data-act="rule" data-key="${key}" data-value="${v}" aria-pressed="${r[key] === v}" ${host ? '' : 'disabled'}>${RULE_TEXT[key][v][0]}</button>`).join('')}</span>
-      <small>${RULE_TEXT[key][r[key]][1]}</small></div>`).join('')}
+      <small>${ruleText(key, r[key])}</small></div>`).join('')}
   </div>`;
 }
 
@@ -757,21 +831,22 @@ const pile = (n) => `<div class="pile" title="${n} cards left"><i></i><i></i><i>
 
 // The betting cards still on the table, in draft order.
 function market(s) {
+  const theme = themeOf(s);
   const turn = s.draft[s.pick];
   const mine = turn === me;
   const hasSide = s.players[me]?.bets.some((b) => b.side);
   const upNext = s.draft.slice(s.pick + 1, s.pick + 4).map((id) => esc(s.players[id]?.name ?? '')).join(', ');
   // Each kind of card sits as a little pile, so you can see how many are left.
-  const cards = [...MASCOTS.map((_, i) => i), 'yes', 'no'].map((key) => {
+  const cards = [...theme.mascots.map((_, i) => i), 'yes', 'no'].map((key) => {
     const c = takeable(s, key);
     const side = key === 'yes' || key === 'no';
     const left = TIERS.length - s.taken.filter((id) => id.startsWith(`${key}-`)).length;
     const disabled = !mine || !c || (side && hasSide);
     const pays = !c ? 'Gone' : side ? money(c.pay) : c.pay.join(' / ');
-    const inner = `<span class="who">${side ? 'Side bet' : `${face(key)}${MASCOTS[key].name}`}</span>
+    const inner = `<span class="who">${side ? 'Side bet' : `${face(key, 'face', theme)}${esc(theme.mascots[key].name)}`}</span>
       ${side ? `<b>${key === 'yes' ? 'Yes' : 'No'}</b>` : ''}<b class="num pays">${pays}</b><span class="kind">${left} left</span>`;
     return `<div class="pile-of" data-left="${left}">${'<i></i>'.repeat(Math.max(0, left - 1))}
-      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${MASCOTS[key].color}`}" data-act="select" data-key="${key}" ${disabled ? 'disabled' : ''}>${strip(null)}${inner}</button></div>`;
+      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${theme.mascots[key].color}`}" data-act="select" data-key="${key}" ${disabled ? 'disabled' : ''}>${strip(null)}${inner}</button></div>`;
   }).join('');
   return `<h2 class="title">${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
     <p class="muted">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · then ${upNext}` : ''}</p>
@@ -780,14 +855,15 @@ function market(s) {
 }
 
 // Cards slipped in this round: yours face up, everyone else's face down.
-const playedRow = (s) => Object.entries(s.players).filter(([, q]) => q.played && q.played !== 'pass')
-  .map(([id, q]) => (id === me ? raceCard(q.played, `disabled data-pid="${id}"`, 'small') : `<span class="rc back small" data-pid="${id}" title="${esc(q.name)}'s card"></span>`)).join('');
+const playedRow = (s, theme = themeOf(s)) => Object.entries(s.players).filter(([, q]) => q.played && q.played !== 'pass')
+  .map(([id, q]) => (id === me ? raceCard(q.played, `disabled data-pid="${id}"`, 'small', theme) : `<span class="rc back small" data-pid="${id}" title="${esc(q.name)}'s card"></span>`)).join('');
 
 // Your corner of the table: your bets, your hand, the side bet and your money.
 function corner(s, p) {
+  const theme = themeOf(s);
   // One hand for the whole race: what you play is gone, nothing is dealt after the draft.
   let hand = '';
-  const cards = (attrs) => p.hand.map((c, i) => raceCard(c, attrs(i))).join('');
+  const cards = (attrs) => p.hand.map((c, i) => raceCard(c, attrs(i), '', theme)).join('');
   const left = `${p.hand.length} card${p.hand.length === 1 ? '' : 's'} left for this race`;
   if (s.phase === 'playing' && !p.played) {
     hand = `<div class="group"><h3>Your hand · play one, or pass and save them · ${left}</h3>
@@ -799,16 +875,17 @@ function corner(s, p) {
     const passed = p.played === 'pass';
     const title = passed ? (p.hand.length ? 'You passed this round' : 'No cards left, you sit this round out')
       : s.phase === 'playing' && waiting ? `Your card is in · waiting for ${waiting}` : 'Your card is in the pile';
-    hand = `<div class="group"><h3>${title}</h3><div class="hand">${passed || s.phase === 'playing' ? '' : raceCard(p.played, 'disabled', 'in-pile')}${cards(() => 'disabled')}</div></div>`;
+    hand = `<div class="group"><h3>${title}</h3><div class="hand">${passed || s.phase === 'playing' ? '' : raceCard(p.played, 'disabled', 'in-pile', theme)}${cards(() => 'disabled')}</div></div>`;
   }
   const bets = p.bets.length
-    ? p.bets.map((b) => betCard(b)).join('')
+    ? p.bets.map((b) => betCard(b, '', 'div', '', theme)).join('')
     : `<div class="bc empty">${s.phase === 'drafting' ? 'Your betting cards land here' : 'No bets this race'}</div>`;
+  const sideText = esc(sideBetText(s.side, theme));
   return `
-    ${['drafting', 'playing'].includes(s.phase) ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small')).join('')}${s.phase === 'playing' ? playedRow(s) : ''}<div class="sticky side-slot"><small>The side bet is</small><b>${s.side.text}</b></div></div></div>` : ''}
+    ${['drafting', 'playing'].includes(s.phase) ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small', theme)).join('')}${s.phase === 'playing' ? playedRow(s, theme) : ''}<div class="sticky side-slot"><small>The side bet is</small><b>${sideText}</b></div></div></div>` : ''}
     <div class="group"><h3>Your betting cards</h3><div class="bets">${bets}</div></div>
     ${hand}
-    ${s.side && !['over', 'results', 'drafting', 'playing'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${s.side.text}</b></div>` : ''}
+    ${s.side && !['over', 'results', 'drafting', 'playing'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${sideText}</b></div>` : ''}
     <div class="wallet"><h3>${esc(p.name)}${isHost() ? ' · host' : ''}</h3><span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span>
       ${s.phase === 'results' && p.bets.length ? won(p.delta) : ''}</div>`;
 }

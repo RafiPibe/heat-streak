@@ -1,6 +1,6 @@
 // Run: node game.test.mjs
 import assert from 'node:assert/strict';
-import { apply, newRoom, playCard, betPayout, RACES, ROUNDS, FINISH, START_MONEY } from './game.js';
+import { apply, newRoom, playCard, betPayout, betText, rulesOf, themeOf, mascotsOf, sideBetText, sideBetsFor, THEMES, DEFAULT_THEME, THEME_IDS, RACES, ROUNDS, FINISH, START_MONEY } from './game.js';
 
 const H = 'host', G = 'guest';
 const board = (...mascots) => ({ mascots: mascots.map(([row, col, extra]) => ({ row, col, facing: 1, tripped: false, out: null, ...extra })), outSeq: 0, winner: null, fold: 0 });
@@ -291,7 +291,7 @@ console.log('ok');
   assert.equal(apply(h, { type: 'rules', id: G, key: 'races', value: 3 }), h);
   assert.equal(apply(h, { type: 'rules', id: H, key: 'races', value: 4 }).rules, undefined);
   for (const [key, value] of [['edges', 'wrap'], ['trip', false], ['lines', false], ['globals', false], ['races', 3]]) h = apply(h, { type: 'rules', id: H, key, value });
-  assert.deepEqual(h.rules, { edges: 'wrap', trip: false, lines: false, globals: false, races: 3 });
+  assert.deepEqual(h.rules, { theme: 'classic', edges: 'wrap', trip: false, lines: false, globals: false, races: 3 });
   h = apply(h, { type: 'start', id: H });
   assert.equal(apply(h, { type: 'rules', id: H, key: 'races', value: 7 }).rules.races, 3); // locked once the game is on
   assert.ok(!['dnf', 'cut2', 'out'].includes(h.side.k)); // impossible side bets left out
@@ -338,4 +338,59 @@ console.log('ok');
   k = apply(k, { type: 'play', id: H, i: 0 });
   assert.equal(k.players[H].hand.length, 0);
   console.log('one hand per race ok');
+}
+
+// Themes: classic fallback, host-only switching, side bets, bets, and race logs
+{
+  assert.deepEqual(THEME_IDS, ['classic', 'uma']);
+  assert.equal(themeOf({}).id, DEFAULT_THEME);
+  assert.equal(themeOf({ rules: { races: 3 } }).id, 'classic');
+
+  const u = newRoom('UMAA', H, 'Rafi', 'uma');
+  assert.equal(rulesOf(u).theme, 'uma');
+  assert.deepEqual(mascotsOf(u).map((m) => m.name), ['Mambo', 'Oguri', 'Golshi', 'Urara', 'Tachyon']);
+  assert.equal(newRoom('BADT', H, 'Rafi', 'nope').rules, undefined);
+  assert.equal(newRoom('DEFU', H, 'Rafi').rules, undefined);
+
+  let sw = apply(newRoom('SWCH', H, 'Rafi'), { type: 'join', id: G, name: 'Sam' });
+  assert.equal(apply(sw, { type: 'rules', id: G, key: 'theme', value: 'uma' }), sw);
+  assert.equal(apply(sw, { type: 'rules', id: H, key: 'theme', value: 'nope' }).rules, undefined);
+  sw = apply(sw, { type: 'rules', id: H, key: 'theme', value: 'uma' });
+  assert.equal(rulesOf(sw).theme, 'uma');
+  sw = apply(sw, { type: 'start', id: H });
+  assert.equal(apply(sw, { type: 'rules', id: H, key: 'theme', value: 'classic' }).rules.theme, 'uma'); // locked mid-game
+  assert.equal(THEMES.uma.mascots.length, 5);
+
+  const umaSides = sideBetsFor('uma');
+  assert.ok(umaSides.some((b) => b.text === 'Mambo or Tachyon wins'));
+  assert.ok(umaSides.some((b) => b.text === 'Golshi gets knocked out'));
+  assert.ok(umaSides.some((b) => b.text === 'A racer runs off the track'));
+  assert.ok(umaSides.some((b) => b.text === 'Two or more racers miss the first checkpoint'));
+  assert.equal(sideBetText({ k: 'edge' }, 'classic'), 'Pickles or Chili wins');
+  assert.equal(sideBetText({ k: 'edge' }, 'uma'), 'Mambo or Tachyon wins');
+
+  sw = apply(sw, { type: 'take', id: H, card: 2, risky: true });
+  assert.equal(sw.last, 'Rafi took Golshi 10/7/3 (risky)');
+  assert.equal(betText({ m: 4, pay: [7, 5, 2], risky: false }, 'uma'), 'Tachyon 7/5/2 (safe)');
+
+  // Play, bump, checkpoint cut, and walkover log messages use Umamusume names
+  let p = { ...board([0, 2], [0, 4], [2, 1]), rules: { theme: 'uma' } };
+  playCard(p, { kind: 'move', m: 0, n: 3 });
+  assert.equal(p.last, 'Mambo bumped into Oguri and tripped');
+  playCard(p, { kind: 'move', m: 2, n: 2 });
+  assert.equal(p.last, 'Golshi +2');
+
+  let cutRace = draftAll(apply(newRoom('UCUT', H, 'a', 'uma'), { type: 'start', id: H }));
+  cutRace = apply(cutRace, { type: 'reveal', id: H });
+  cutRace.pile = []; cutRace.step = 0;
+  cutRace.mascots.forEach((x, i) => { x.col = [5, 5, 5, 5, 1][i]; });
+  cutRace = apply(cutRace, { type: 'tick', id: H }); // cuts Tachyon at line 1
+  assert.equal(cutRace.last, 'Tachyon missed the checkpoint');
+  cutRace = apply(cutRace, { type: 'reveal', id: H });
+  cutRace.pile = [{ kind: 'move', m: 3, n: 1 }]; cutRace.step = 0;
+  cutRace.mascots.forEach((x, i) => { if (i < 3) x.out = { kind: 'dnf', at: i + 1 }; });
+  cutRace = apply(cutRace, { type: 'tick', id: H });
+  assert.equal(cutRace.phase, 'results');
+  assert.equal(cutRace.last, 'Urara is the last one running and walks home in 1st');
+  console.log('themes ok');
 }

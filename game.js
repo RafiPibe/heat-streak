@@ -1,4 +1,8 @@
 // Pure game rules. The host's browser runs apply() for every message and broadcasts the result.
+import { THEMES, DEFAULT_THEME, THEME_IDS, getTheme } from './themes.js';
+
+export { THEMES, DEFAULT_THEME, THEME_IDS, getTheme };
+
 export const ROWS = 5;
 export const FINISH = 12; // columns 0..12, crossing 12 wins
 export const CHECKPOINTS = [4, 8]; // after round 1 and 2, anyone behind these columns is out (the leader always survives)
@@ -7,14 +11,17 @@ export const RACES = 5; // default; the house rules can change it
 
 // House rules the host can flip in the lobby.
 export const RULE_OPTIONS = {
+  theme: THEME_IDS, // character & visual theme
   edges: ['out', 'wall', 'wrap'], // off the side of the track: knocked out, bounce off the rail, or come round the other side
   trip: [true, false], // does bumping into someone trip you
   lines: [true, false], // checkpoint lines that knock out stragglers
   globals: [true, false], // Everyone cards in the deck
   races: [3, 5, 7],
 };
-export const DEFAULT_RULES = { edges: 'out', trip: true, lines: true, globals: true, races: RACES };
+export const DEFAULT_RULES = { theme: DEFAULT_THEME, edges: 'out', trip: true, lines: true, globals: true, races: RACES };
 export const rulesOf = (s) => ({ ...DEFAULT_RULES, ...s.rules });
+export const themeOf = (s) => getTheme(rulesOf(s).theme);
+export const mascotsOf = (s) => themeOf(s).mascots;
 export const BASE_CARDS = 8;
 export const HAND = 3;
 export const START_MONEY = 10;
@@ -28,13 +35,7 @@ export const MAX_PLAYERS = 6;
 export const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
 export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10]]; // [row, col]
 
-export const MASCOTS = [
-  { name: 'Pickles', color: '#86b94f' },
-  { name: 'Toastie', color: '#e0b26a' },
-  { name: 'Big Moose', color: '#a86f4c' },
-  { name: 'Inky', color: '#8f9cf0' },
-  { name: 'Chili', color: '#e2553b' },
-];
+export const MASCOTS = THEMES[DEFAULT_THEME].mascots;
 
 // Every mascot has the same 14 cards. n = spaces (+3 to −2), shift = −1 left (up a row), +1 right.
 const FACES = [
@@ -49,15 +50,36 @@ const GLOBALS = [
 ];
 export const DECK = [...MASCOTS.flatMap((_, m) => FACES.map((f) => ({ kind: 'move', ...f, m }))), ...GLOBALS];
 
+const resolveTheme = (theme) => (typeof theme === 'string' ? getTheme(theme) : theme) ?? THEMES[DEFAULT_THEME];
+
+// Format a side bet description in the given theme (used when creating and rendering a race).
+export function sideBetText(b, theme = THEMES[DEFAULT_THEME]) {
+  const t = resolveTheme(theme);
+  switch (b?.k) {
+    case 'out': return `${t.mascots[b.m].name} gets knocked out`;
+    case 'dnf': return `A ${t.noun} runs off the track`;
+    case 'early': return 'The race ends before round 3';
+    case 'nofinish': return 'Nobody crosses the finish line';
+    case 'cut2': return `Two or more ${t.nouns} miss the first checkpoint`;
+    case 'edge': return `${t.mascots[0].name} or ${t.mascots[t.mascots.length - 1].name} wins`;
+    default: return b?.text ?? '';
+  }
+}
+
 // One side bet is drawn per race; players can take its Yes card or its No card.
-export const SIDE_BETS = [
-  ...MASCOTS.map((m, i) => ({ k: 'out', m: i, text: `${m.name} gets knocked out` })),
-  { k: 'dnf', text: 'A mascot runs off the track' },
-  { k: 'early', text: 'The race ends before round 3' },
-  { k: 'nofinish', text: 'Nobody crosses the finish line' },
-  { k: 'cut2', text: 'Two or more mascots miss the first checkpoint' },
-  { k: 'edge', text: 'Pickles or Chili wins' },
-];
+export function sideBetsFor(theme = THEMES[DEFAULT_THEME]) {
+  const t = resolveTheme(theme);
+  const list = [
+    ...t.mascots.map((_, i) => ({ k: 'out', m: i })),
+    { k: 'dnf' },
+    { k: 'early' },
+    { k: 'nofinish' },
+    { k: 'cut2' },
+    { k: 'edge' },
+  ];
+  return list.map((b) => ({ ...b, text: sideBetText(b, t) }));
+}
+export const SIDE_BETS = sideBetsFor(DEFAULT_THEME);
 
 export function sideBetTrue(s) {
   const b = s.side;
@@ -67,7 +89,7 @@ export function sideBetTrue(s) {
     case 'early': return s.round < ROUNDS;
     case 'nofinish': return !s.mascots.some((x) => x.done != null && !x.walkover);
     case 'cut2': return s.cut1 >= 2;
-    case 'edge': return s.winner === 0 || s.winner === MASCOTS.length - 1;
+    case 'edge': return s.winner === 0 || s.winner === mascotsOf(s).length - 1;
   }
 }
 
@@ -81,8 +103,9 @@ export function cardText(c) {
   return c.shift ? `${n} ${c.shift < 0 ? 'left' : 'right'}` : n;
 }
 
-export function newRoom(code, hostId, name) {
+export function newRoom(code, hostId, name, theme) {
   const s = { code, hostId, phase: 'lobby', race: 0, round: 0, players: {}, order: [], mascots: [], base: [], pile: [], step: 0, winner: null, placing: null, last: null, outSeq: 0, side: null, cut1: 0, fold: 0, taken: [], draft: [], pick: 0 };
+  if (theme && RULE_OPTIONS.theme.includes(theme) && theme !== DEFAULT_THEME) s.rules = { ...DEFAULT_RULES, theme };
   s.mascots = freshMascots();
   return apply(s, { type: 'join', id: hostId, name });
 }
@@ -118,7 +141,7 @@ export function apply(prev, msg, rng = Math.random) {
       p.bets.push(bet);
       s.taken.push(bet.id);
       s.pick += 1;
-      s.last = `${p.name} took ${betText(bet)}`;
+      s.last = `${p.name} took ${betText(bet, themeOf(s))}`;
       if (s.pick >= s.draft.length) newRound(s, rng);
       break;
     }
@@ -179,7 +202,7 @@ function newRace(s, rng) {
   s.mascots = freshMascots();
   const r = rulesOf(s);
   // Leave out side bets the house rules make impossible.
-  const sides = SIDE_BETS.filter((b) => !(b.k === 'dnf' && r.edges !== 'out') && !(b.k === 'cut2' && !r.lines) && !(b.k === 'out' && !r.lines && r.edges !== 'out'));
+  const sides = sideBetsFor(themeOf(s)).filter((b) => !(b.k === 'dnf' && r.edges !== 'out') && !(b.k === 'cut2' && !r.lines) && !(b.k === 'out' && !r.lines && r.edges !== 'out'));
   s.side = sides[Math.floor(rng() * sides.length)];
   s.base = draw(BASE_CARDS, rng, r);
   s.cut1 = 0;
@@ -211,9 +234,10 @@ export function takeable(s, card) {
   return tier < 0 ? null : { id: `${card}-${tier}`, m: card, pay: TIERS[tier] };
 }
 
-export function betText(b) {
+export function betText(b, theme = THEMES[DEFAULT_THEME]) {
+  const t = resolveTheme(theme);
   const how = b.risky ? 'risky' : 'safe';
-  return b.side ? `${b.side === 'yes' ? 'Yes' : 'No'} $${b.pay} (${how})` : `${MASCOTS[b.m].name} ${b.pay.join('/')} (${how})`;
+  return b.side ? `${b.side === 'yes' ? 'Yes' : 'No'} $${b.pay} (${how})` : `${t.mascots[b.m].name} ${b.pay.join('/')} (${how})`;
 }
 
 export function betPayout(s, b) {
@@ -257,8 +281,9 @@ function endRound(s, rng) {
   if (s.round === 1) s.cut1 = cut.length;
   s.outSeq += 1;
   for (const x of cut) x.out = { kind: 'cut', at: s.outSeq };
+  const mascots = mascotsOf(s);
   s.last = cut.length
-    ? `${cut.map((x) => MASCOTS[s.mascots.indexOf(x)].name).join(' and ')} missed the checkpoint`
+    ? `${cut.map((x) => mascots[s.mascots.indexOf(x)].name).join(' and ')} missed the checkpoint`
     : 'Everyone made the checkpoint';
   if (raceOver(s)) return finishRace(s, rng);
   newRound(s, rng);
@@ -268,7 +293,7 @@ function endRound(s, rng) {
 export function playCard(s, c) {
   if (c.kind === 'all') return playGlobal(s, c);
   const x = s.mascots[c.m];
-  const name = MASCOTS[c.m].name;
+  const name = mascotsOf(s)[c.m].name;
   const text = `${name} ${cardText(c)}`;
   if (!racing(x)) { s.last = `${text}, but ${name} is ${x.out ? 'out' : 'already home'}`; return; }
   if (c.kind === 'recover') { x.tripped = false; s.last = `${name} is back on their feet`; return; }
@@ -318,10 +343,11 @@ function runOff(s, x, name, how) {
 }
 
 function bump(s, x, hit) {
-  const name = MASCOTS[s.mascots.indexOf(x)].name;
-  if (!rulesOf(s).trip) { s.last = `${name} bumped into ${MASCOTS[hit].name}`; return; }
+  const mascots = mascotsOf(s);
+  const name = mascots[s.mascots.indexOf(x)].name;
+  if (!rulesOf(s).trip) { s.last = `${name} bumped into ${mascots[hit].name}`; return; }
   x.tripped = true;
-  s.last = `${name} bumped into ${MASCOTS[hit].name} and tripped`;
+  s.last = `${name} bumped into ${mascots[hit].name} and tripped`;
 }
 
 // Global moves can't win or trip anyone: mascots stop short of the line and right behind whoever is in the way.
@@ -362,7 +388,7 @@ function raceOver(s) {
   if (running.length !== 1) return running.length === 0;
   const x = running[0];
   Object.assign(x, { col: FINISH, done: placed(s), walkover: true });
-  s.last = `${MASCOTS[s.mascots.indexOf(x)].name} is the last one running and walks home in ${ORD[x.done]}`;
+  s.last = `${mascotsOf(s)[s.mascots.indexOf(x)].name} is the last one running and walks home in ${ORD[x.done]}`;
   return true;
 }
 
