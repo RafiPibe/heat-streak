@@ -216,6 +216,7 @@ h2, h3 { margin: 0; font-weight: 600; }
 .tile.alt { background: var(--tile-alt); }
 .tile.finish { background: repeating-conic-gradient(var(--cream) 0 25%, var(--ink) 0 50%) 0 0 / 12px 12px; }
 .tile.star::before { content: '★'; color: var(--star); font-size: clamp(14px, 2.2vw, 30px); opacity: 0.85; }
+.tile.finish.star::before { color: var(--accent); opacity: 1; -webkit-text-stroke: 0.18em var(--ink); paint-order: stroke fill; }
 .line {
   position: absolute;
   top: -12px;
@@ -240,6 +241,10 @@ h2, h3 { margin: 0; font-weight: 600; }
 .piece.tripped .face { rotate: 90deg; }
 .piece.back .face { scale: -1 1; }
 .piece.out { opacity: 0; }
+/* Off the track: slide over the edge first, then tumble away */
+.piece.fell { z-index: 2; transition: transform 600ms var(--ease), opacity 250ms 950ms var(--ease); }
+.piece.fell .face { animation: tumble 700ms 500ms cubic-bezier(0.5, 0, 0.9, 0.6) forwards; }
+@keyframes tumble { to { rotate: 400deg; scale: 0.15; } }
 .piece .tag:not(:empty) { position: absolute; bottom: -6px; padding: 0 5px; border-radius: 5px; background: var(--ink); color: var(--cream); font-size: 10px; }
 .caption { display: flex; justify-content: space-between; gap: 16px; margin: 16px 4px 0; color: var(--text-2); font-size: 14px; }
 .caption #last { color: var(--text); text-align: right; }
@@ -389,6 +394,7 @@ h2, h3 { margin: 0; font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+  .piece.fell .face { animation: none; }
 }
 
 /* ---------- header tools, standings, presence ---------- */
@@ -698,7 +704,7 @@ h2, h3 { margin: 0; font-weight: 600; }
 [data-view='tv'] .rc.big { width: calc(var(--u) * 19); height: calc(var(--u) * 26); }
 [data-view='tv'] .rc.big .act { font-size: calc(var(--u) * 4.2); }
 [data-view='tv'] .rc.big .who { font-size: calc(var(--u) * 1.8); }
-[data-view='tv'] .winner .big { width: calc(var(--u) * 8); height: calc(var(--u) * 8); }
+[data-view='tv'] .winner .big { width: calc(var(--u) * 6); height: calc(var(--u) * 6); }
 [data-view='tv'] .winner h2 { font-size: calc(var(--u) * 2.6); }
 [data-view='tv'] .placing { font-size: calc(var(--u) * 1.2); }
 [data-view='tv'] .sticky { padding: calc(var(--u) * 0.8) calc(var(--u) * 1); max-width: none; }
@@ -720,6 +726,13 @@ h2, h3 { margin: 0; font-weight: 600; }
 [data-view='tv'] .side-slot { flex: 0 0 calc(var(--u) * 10); margin-left: auto; align-self: center; }
 [data-view='tv'] .call { margin: 0; font-size: calc(var(--u) * 2.4); font-weight: 600; line-height: 1.15; }
 
+[data-view='tv'] .readies { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--u) * 0.5); }
+[data-view='tv'] .readies li { display: grid; padding: calc(var(--u) * 0.4) calc(var(--u) * 0.8); border: 2px dashed var(--muted); border-radius: 10px; color: var(--text-2); font-size: calc(var(--u) * 1.1); line-height: 1.25; }
+[data-view='tv'] .readies span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-view='tv'] .readies b { font-weight: 600; }
+[data-view='tv'] .readies .yes { border: 2px solid var(--ink); background: #e9f8dc; color: var(--ink); }
+[data-view='tv'] .readies .yes b { color: var(--good-ink); }
+
 /* Before and after the game the board makes room for joining and the final standings */
 [data-view='tv']:is([data-phase='lobby'], [data-phase='over']) #app { grid-template: 'top top' auto 'seats seats' auto 'corner stage' minmax(0, 1fr) / minmax(0, 1fr) calc(var(--u) * 32); }
 [data-view='tv']:is([data-phase='lobby'], [data-phase='over']) :is(.play, .ranks) { display: none; }
@@ -734,6 +747,27 @@ h2, h3 { margin: 0; font-weight: 600; }
 .final { width: calc(var(--u) * 42); display: grid; gap: calc(var(--u) * 1.6); }
 .final .title { font-size: calc(var(--u) * 4); }
 .final .standings li { font-size: calc(var(--u) * 1.8); }
+
+/* While everyone bets, the betting cards take the board's place; the board is back when round 1 starts */
+[data-view='tv'][data-phase='drafting'] #app { grid-template: 'top' auto 'seats' auto 'stage' minmax(0, 1fr) 'corner' calc(var(--u) * 11.5) / minmax(0, 1fr); }
+[data-view='tv'][data-phase='drafting'] :is(.play, .ranks) { display: none; }
+[data-view='tv'][data-phase='drafting'] .stage { align-content: center; justify-items: center; text-align: center; }
+[data-view='tv'][data-phase='drafting'] .title { font-size: calc(var(--u) * 3.6); }
+[data-view='tv'][data-phase='drafting'] .stage .muted { display: block; font-size: calc(var(--u) * 1.4); }
+[data-view='tv'][data-phase='drafting'] .market { width: 100%; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: calc(var(--u) * 1.6); margin: calc(var(--u) * 0.6) 0 calc(var(--u) * 1); }
+[data-view='tv'][data-phase='drafting'] .market .bc { min-height: calc(var(--u) * 17); grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center; align-content: stretch; text-align: center; }
+[data-view='tv'][data-phase='drafting'] .market .strip { justify-self: stretch; min-height: calc(var(--u) * 1.6); }
+[data-view='tv'][data-phase='drafting'] .market .who { flex-direction: column; justify-content: center; gap: calc(var(--u) * 0.4); font-size: calc(var(--u) * 1.6); }
+[data-view='tv'][data-phase='drafting'] .market .who .face { width: calc(var(--u) * 6.5); height: calc(var(--u) * 6.5); }
+[data-view='tv'][data-phase='drafting'] .market .bc b { font-size: calc(var(--u) * 2); }
+[data-view='tv'][data-phase='drafting'] .market .bc.side { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+[data-view='tv'][data-phase='drafting'] .market .bc.side b:not(.pays) { align-self: center; font-size: calc(var(--u) * 4); }
+[data-view='tv'][data-phase='drafting'] .market .kind { font-size: calc(var(--u) * 1.1); }
+[data-view='tv'][data-phase='drafting'] .rc.small { width: calc(var(--u) * 6.2); height: calc(var(--u) * 9.2); }
+[data-view='tv'][data-phase='drafting'] .rc.small .act { font-size: calc(var(--u) * 1.3); }
+[data-view='tv'][data-phase='drafting'] .row8 { gap: calc(var(--u) * 1); }
+[data-view='tv'][data-phase='drafting'] .side-slot { flex-basis: calc(var(--u) * 22); }
+[data-view='tv'][data-phase='drafting'] .side-slot b { font-size: calc(var(--u) * 1.8); }
 
 /* ---------- big screen mode: the phone controller (pad) ---------- */
 [data-view='pad'] body { overflow: hidden; overscroll-behavior: none; }
@@ -763,6 +797,9 @@ h2, h3 { margin: 0; font-weight: 600; }
 .pad .hand .rc:disabled { opacity: 1; }
 .pad .rc .who { flex-wrap: wrap; line-height: 1.1; }
 .pad .rc .act { overflow-wrap: anywhere; }
+
+.pad-note .ready { height: 64px; margin-top: 12px; font-size: 19px; }
+.pad-note .set { margin-top: 12px; font-weight: 600; color: var(--good); }
 
 .pad-pick { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; }
 .pad-pick > .muted { font-size: 14px; }

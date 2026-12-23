@@ -75,7 +75,8 @@ Pick **Host on a big screen** on a laptop or TV. That screen shows the race and 
 
 1. Up to 6 players scan the QR code, or open the site and enter the room code.
 2. Each phone shows only that player's own move: betting cards, hand, and winnings. Nothing scrolls.
-3. Start the game and each new race from the big screen. Keep its tab open: the game pauses while it's gone.
+3. Start the game from the big screen. After each race everyone taps Ready on their phone, the big screen shows who is ready, and the next race starts once all are in. The button on the big screen starts it without waiting.
+4. Keep its tab open: the game pauses while it's gone.
 
 ## House rules
 

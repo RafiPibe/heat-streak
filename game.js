@@ -188,6 +188,9 @@ export function apply(prev, msg, rng = Math.random) {
         if (raceOver(s)) finishRace(s, rng);
       } else endRound(s, rng);
       break;
+    case 'ready': // big screen: players say they're set for the next race
+      if (s.phase === 'results' && p) p.ready = true;
+      break;
     case 'next':
       if (s.phase !== 'results') break;
       if (s.race >= rulesOf(s).races) s.phase = 'over';
@@ -224,7 +227,7 @@ function newRace(s, rng) {
   s.placing = null;
   s.last = null;
   // The round 1 hand comes with the draft, so players can bet with it in mind.
-  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: draw(HAND, rng, r), played: null, delta: 0 });
+  for (const q of Object.values(s.players)) Object.assign(q, { bets: [], hand: draw(HAND, rng, r), played: null, delta: 0, ready: false });
 }
 
 // The best card still on the table for a mascot, or the Yes / No card.
@@ -320,7 +323,7 @@ export function playCard(s, c) {
   for (let k = 0; k < steps; k++) {
     const next = x.col + dir;
     if (next < s.fold) { // behind the start, or off the folded-up back of the board
-      if (s.fold && rulesOf(s).edges === 'out') return runOff(s, x, name, 'fell off the back of the board');
+      if (s.fold && rulesOf(s).edges === 'out') return runOff(s, x, name, 'fell off the back of the board', x.row, next);
       break;
     }
     if (next >= FINISH) { x.col = FINISH; x.done = placed(s); s.last = `${name} crossed the line in ${ORD[x.done]}`; return; }
@@ -334,16 +337,17 @@ export function playCard(s, c) {
     const { edges } = rulesOf(s);
     if (edges === 'wall') { s.last = `${name} bounced off the rail`; return; }
     if (edges === 'wrap') row = (row + ROWS) % ROWS;
-    else return runOff(s, x, name, 'ran off the track');
+    else return runOff(s, x, name, 'ran off the track', row, x.col);
   }
   const hit = occupant(s, row, x.col);
   if (hit != null) return bump(s, x, hit);
   x.row = row;
 }
 
-function runOff(s, x, name, how) {
+// row and col are the spot just off the board, so the screen can show the fall.
+function runOff(s, x, name, how, row, col) {
   s.outSeq += 1;
-  x.out = { kind: 'dnf', at: s.outSeq };
+  x.out = { kind: 'dnf', at: s.outSeq, row, col };
   s.last = `${name} ${how}`;
 }
 

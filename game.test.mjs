@@ -432,3 +432,25 @@ console.log('ok');
   assert.equal(s.mascots[2].done, undefined);
   console.log('finish stars ok');
 }
+
+// Running off the track remembers the spot just past the edge; Ready is per player and clears for the next race
+{
+  const b = board([0, 2], [4, 3], [2, 5]);
+  playCard(b, { kind: 'move', m: 0, n: 2, shift: -1 });
+  assert.deepEqual(at(b.mascots[0].out), [-1, 4]);
+  playCard(b, { kind: 'move', m: 1, n: 2, shift: 1 });
+  assert.deepEqual(at(b.mascots[1].out), [5, 5]);
+  b.fold = 4;
+  playCard(b, { kind: 'move', m: 2, n: -2 });
+  assert.deepEqual(at(b.mascots[2].out), [2, 3]);
+
+  let s = apply(apply(newRoom('REDY', H, '', undefined, true), { type: 'join', id: G, name: 'Gus' }), { type: 'start', id: H });
+  assert.equal(apply(s, { type: 'ready', id: G }).players[G].ready, false); // only between races
+  s.phase = 'results';
+  s = apply(s, { type: 'ready', id: G });
+  assert.equal(s.players[G].ready, true);
+  s = apply(s, { type: 'next', id: H });
+  assert.equal(s.phase, 'drafting');
+  assert.equal(s.players[G].ready, false);
+  console.log('ready ok');
+}
