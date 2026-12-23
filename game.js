@@ -33,7 +33,7 @@ export const riskyPays = (pay) => [pay[0] * 2, pay[1] + 2, 0];
 export const SIDE_TIERS = [5, 4, 3]; // three Yes and three No cards, best first: safe pays this if right; risky pays 2× or loses it
 export const MAX_PLAYERS = 6;
 export const ORD = ['1st', '2nd', '3rd', '4th', '5th'];
-export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10]]; // [row, col]
+export const STARS = [[2, 3], [4, 4], [0, 5], [3, 7], [1, 8], [2, 10], ...Array.from({ length: ROWS }, (_, r) => [r, FINISH])]; // [row, col], the last ones are on the finish line
 
 export const MASCOTS = THEMES[DEFAULT_THEME].mascots;
 
@@ -103,9 +103,11 @@ export function cardText(c) {
   return c.shift ? `${n} ${c.shift < 0 ? 'left' : 'right'}` : n;
 }
 
-export function newRoom(code, hostId, name, theme) {
+// screen: the host is a shared big screen, not a player. It runs the game but never gets a seat, a hand or bets.
+export function newRoom(code, hostId, name, theme, screen = false) {
   const s = { code, hostId, phase: 'lobby', race: 0, round: 0, players: {}, order: [], mascots: [], base: [], pile: [], step: 0, winner: null, placing: null, last: null, outSeq: 0, side: null, cut1: 0, fold: 0, taken: [], draft: [], pick: 0 };
   if (theme && RULE_OPTIONS.theme.includes(theme) && theme !== DEFAULT_THEME) s.rules = { ...DEFAULT_RULES, theme };
+  if (screen) s.screen = true;
   s.mascots = freshMascots();
   return apply(s, { type: 'join', id: hostId, name });
 }
@@ -117,6 +119,7 @@ export function apply(prev, msg, rng = Math.random) {
   switch (msg.type) {
     case 'join': {
       const name = String(msg.name ?? '').trim().slice(0, 16);
+      if (s.screen && msg.id === s.hostId) break;
       if (!p && name && Object.keys(s.players).length < MAX_PLAYERS) {
         s.players[msg.id] = { name, money: START_MONEY, bets: [], hand: [], played: null, delta: 0 };
         s.order.push(msg.id); // seating order, clockwise
@@ -127,7 +130,7 @@ export function apply(prev, msg, rng = Math.random) {
       if ((s.phase === 'lobby' || s.phase === 'over') && RULE_OPTIONS[msg.key]?.includes(msg.value)) s.rules = { ...rulesOf(s), [msg.key]: msg.value };
       break;
     case 'start':
-      if (s.phase !== 'lobby' && s.phase !== 'over') break;
+      if ((s.phase !== 'lobby' && s.phase !== 'over') || !s.order.length) break;
       for (const q of Object.values(s.players)) q.money = START_MONEY;
       s.race = 0;
       newRace(s, rng);
@@ -172,6 +175,7 @@ export function apply(prev, msg, rng = Math.random) {
       // Drop their remaining picks; if that empties the draft or leaves only played cards, move on.
       s.draft = s.draft.filter((id, i) => i < s.pick || id !== msg.id);
       const left = Object.values(s.players);
+      if (s.screen && !left.length) Object.assign(s, { phase: 'lobby', race: 0, round: 0, fold: 0, mascots: freshMascots() }); // the screen is still up: wait for new players
       if (s.phase === 'drafting' && s.pick >= s.draft.length && left.length) newRound(s, rng);
       if (s.phase === 'playing' && left.length && left.every((q) => q.played)) startReveal(s, rng);
       break;
@@ -300,10 +304,11 @@ export function playCard(s, c) {
   if (c.kind === 'spin') { x.facing *= -1; s.last = `${name} spun around`; return; }
   if (c.kind === 'star' && !x.tripped) {
     const star = STARS
-      .filter(([r, col]) => col > x.col && !occupant(s, r, col))
+      .filter(([r, col]) => col > x.col && (col === FINISH || occupant(s, r, col) == null))
       .sort((a, b) => a[1] - b[1] || Math.abs(a[0] - x.row) - Math.abs(b[0] - x.row))[0];
-    if (star) [x.row, x.col] = star;
-    s.last = star ? `${name} jumped to a star` : `${name} has no star ahead`;
+    [x.row, x.col] = star; // there's always one ahead: the finish line has a star in every lane
+    if (x.col === FINISH) { x.done = placed(s); s.last = `${name} jumped to a star and crossed the line in ${ORD[x.done]}`; return; }
+    s.last = `${name} jumped to a star`;
     return;
   }
   if (c.recover) x.tripped = false; // Recover +n: stand up first, then the full move

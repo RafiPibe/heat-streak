@@ -50,7 +50,7 @@ Once everyone is in, all the cards get shuffled into one pile. Then they're flip
 | +2, +3 | Move forward |
 | −1, −2 | Move back |
 | +2 left, +3 right | Move, then change lane. Off the side of the track is out |
-| Star | Jump to the next star |
+| Star | Jump to the next star. Past the last one on the track, that's the finish line |
 | Spin | Turn around: forward becomes back |
 | Recover, Recover +1/+2 | Stand up after a trip, and maybe move |
 | Everyone +1/+2 (pink) | Move the whole pack, but they can't finish the race or trip anyone |
@@ -68,6 +68,14 @@ After round 1 and round 2, anyone behind the line is out, and the track behind i
 ![The end-of-race result](howto/8-payout.jpg)
 
 Crossing the finish locks in a place, and the race runs until every place is settled. Then your betting cards pay out and the next race begins.
+
+## Big screen mode
+
+Pick **Host on a big screen** on a laptop or TV. That screen shows the race and runs the game, but gets no cards and no seat.
+
+1. Up to 6 players scan the QR code, or open the site and enter the room code.
+2. Each phone shows only that player's own move: betting cards, hand, and winnings. Nothing scrolls.
+3. Start the game and each new race from the big screen. Keep its tab open: the game pauses while it's gone.
 
 ## House rules
 

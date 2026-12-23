@@ -394,3 +394,41 @@ console.log('ok');
   assert.equal(cutRace.last, 'Urara is the last one running and walks home in 1st');
   console.log('themes ok');
 }
+
+// Big screen: the host runs the game without a seat
+{
+  let s = newRoom('BIGS', H, 'TV', undefined, true);
+  assert.deepEqual(s.order, []);
+  assert.equal(apply(s, { type: 'start', id: H }).phase, 'lobby'); // nobody to deal to yet
+  assert.deepEqual(apply(s, { type: 'join', id: H, name: 'TV' }).order, []); // a refresh doesn't seat it either
+  s = apply(s, { type: 'join', id: G, name: 'Gus' });
+  s = apply(s, { type: 'join', id: 'g2', name: 'Ana' });
+  assert.equal(apply(s, { type: 'start', id: G }).phase, 'lobby'); // phones can't start it
+  s = apply(s, { type: 'start', id: H });
+  assert.deepEqual(s.draft, [G, 'g2', 'g2', G]);
+  s.draft.forEach((id, m) => { s = apply(s, { type: 'take', id, card: m }); });
+  assert.equal(s.phase, 'playing');
+  s = apply(apply(s, { type: 'play', id: G, i: 0 }), { type: 'pass', id: 'g2' });
+  assert.equal(s.phase, 'revealing');
+  for (let k = 0; k < 200 && s.phase !== 'results'; k++) s = apply(apply(s, { type: 'tick', id: H }), { type: 'reveal', id: H });
+  assert.equal(s.phase, 'results');
+  s = apply(apply(s, { type: 'leave', id: G }), { type: 'leave', id: 'g2' });
+  assert.equal(s.phase, 'lobby'); // everyone left: back to the join screen, same host
+  assert.equal(s.hostId, H);
+  console.log('big screen ok');
+}
+
+// Stars on the finish line: past the last star on the track, a star card finishes in the mascot's own lane
+{
+  const s = board([2, 10], [2, 11], [0, 9]);
+  playCard(s, { kind: 'star', m: 0 });
+  assert.deepEqual(at(s.mascots[0]), [2, 12]);
+  assert.equal(s.mascots[0].done, 0);
+  playCard(s, { kind: 'star', m: 1 }); // sharing the lane with someone already home is fine
+  assert.deepEqual(at(s.mascots[1]), [2, 12]);
+  assert.equal(s.mascots[1].done, 1);
+  playCard(s, { kind: 'star', m: 2 }); // there's still a star on the track first
+  assert.deepEqual(at(s.mascots[2]), [2, 10]);
+  assert.equal(s.mascots[2].done, undefined);
+  console.log('finish stars ok');
+}

@@ -32,6 +32,10 @@ let pick = null; // betting card selected in the draft: a mascot index, 'yes' or
 let prefTheme = THEMES[store.get('hs-theme')] ? store.get('hs-theme') : DEFAULT_THEME;
 
 const isHost = () => state?.hostId === me;
+// Big screen rooms: the host is the shared screen (tv) and every player holds a phone controller (pad).
+const isTV = (s) => !!s.screen && s.hostId === me;
+const isPad = (s) => !!s.screen && s.hostId !== me;
+let qr = ''; // join code for the big screen, as an SVG
 const activeTheme = (s = state) => (s ? themeOf(s) : getTheme(prefTheme));
 const applyTheme = (theme) => {
   document.documentElement.dataset.theme = theme.id;
@@ -42,19 +46,22 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 // ---------- network ----------
 
-async function enter(code, name, create, theme = prefTheme) {
+async function enter(code, name, create, theme = prefTheme, screen = false) {
   if (create) {
-    state = newRoom(code, me, name, theme);
+    state = newRoom(code, me, name, theme, screen);
     const { error } = await sb.from('rooms').insert({ code, state });
     if (error) return renderHome(error.code === '23505' ? 'That code is taken, try again' : error.message);
   } else {
     const { data, error } = await sb.from('rooms').select('state').eq('code', code).maybeSingle();
     if (error) return renderHome(error.message);
+    if (!data) history.replaceState(null, '', location.pathname); // a dead invite shouldn't stick around
     if (!data) return renderHome(`No room called ${code}`);
     state = data.state;
   }
-  store.set('hs-name', name);
+  if (name) store.set('hs-name', name);
   history.replaceState(null, '', `#${code}`);
+  if (isTV(state)) { store.set('hs-screen', code); loadQR(); }
+  keepAwake();
   renderRoomShell();
   shown = state;
   render(state);
@@ -77,6 +84,24 @@ async function enter(code, name, create, theme = prefTheme) {
   pilot = setInterval(autopilot, 2000);
 }
 
+async function loadQR() {
+  qr = '';
+  try {
+    const { default: qrcode } = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
+    const q = qrcode(0, 'M');
+    q.addData(location.href);
+    q.make();
+    qr = q.createSvgTag({ scalable: true, margin: 0 });
+    if (shown) render(shown);
+  } catch (err) { console.error('no QR code, the address and room code still work', err); }
+}
+
+// Phones sit untouched while everyone watches the race; a locked phone drops out and gets its pick skipped.
+function keepAwake() {
+  if (state?.screen && !document.hidden) navigator.wakeLock?.request('screen').catch(() => {});
+}
+document.addEventListener('visibilitychange', keepAwake);
+
 function send(msg) {
   msg = { ...msg, id: me };
   if (isHost()) dispatch(msg);
@@ -85,12 +110,17 @@ function send(msg) {
 
 // Host only: apply, show, share, save. Always rebroadcast so a fresh joiner gets the current state.
 async function dispatch(msg) {
-  const next = apply(state, msg);
+  const prev = state;
+  const next = apply(prev, msg);
   show(next);
-  channel.send({ type: 'broadcast', event: 'state', payload: next });
+  // Phones hear about a new race or a result only once the big screen has shown it.
+  if (next.screen && next.phase !== prev.phase && ['drafting', 'results'].includes(next.phase)) queue.then(share);
+  else share();
   const { error } = await sb.from('rooms').update({ state: next, updated_at: new Date().toISOString() }).eq('code', next.code);
   if (error) console.error('save failed', error);
 }
+
+const share = () => state && channel?.send({ type: 'broadcast', event: 'state', payload: state });
 
 function raceClock() {
   const racing = isHost() && state?.phase === 'revealing';
@@ -123,7 +153,7 @@ function autopilot() {
 }
 
 async function leave() {
-  if (!confirm('Leave this game? Your betting cards for this race are dropped.')) return;
+  if (!confirm(isTV(state) ? 'Close the big screen? The game stops for everyone.' : 'Leave this game? Your betting cards for this race are dropped.')) return;
   send({ type: 'leave' });
   await channel.untrack();
   setTimeout(() => {
@@ -147,6 +177,13 @@ function show(next) {
 
 async function present(next) {
   const prev = shown;
+  if (isPad(next)) { // the show is on the big screen, the phone just keeps up
+    render(next);
+    shown = next;
+    if (prev) turnCue(prev, next);
+    if (prev && prev.phase !== 'results' && next.phase === 'results') await payoutOverlay(next);
+    return;
+  }
   const card = flippedCard(prev, next);
   if (card) await flyCard(card, { theme: themeOf(next) });
   if (prev?.phase === 'playing' && next.phase === 'revealing') await shuffleIn(prev, next);
@@ -413,9 +450,17 @@ function sounds(a, b, card) {
   if (b.phase === 'results' && a.phase !== 'results') {
     if (homes(b) === homes(a)) setTimeout(sfx.win, 600); // no double fanfare when the last place was just locked in
   }
+  turnCue(a, b);
+}
+
+// It's your move: a sound, and a buzz on phones that can.
+function turnCue(a, b) {
   const myPick = (s) => s.phase === 'drafting' && s.draft[s.pick] === me;
-  if (myPick(b) && !(myPick(a) && a.pick === b.pick)) sfx.turn();
-  if (b.phase === 'playing' && !(a.phase === 'playing' && a.round === b.round) && b.players[me]) sfx.turn();
+  if ((myPick(b) && !(myPick(a) && a.pick === b.pick))
+    || (b.phase === 'playing' && !(a.phase === 'playing' && a.round === b.round) && b.players[me])) {
+    sfx.turn();
+    navigator.vibrate?.(120);
+  }
 }
 
 // ---------- pieces ----------
@@ -548,7 +593,7 @@ const HOWTO = [
   ['3-bet', 'Draft two betting cards', `Take turns picking betting cards, one at a time, going round the table and then back. Each mascot has 3 cards, and the first one pays most. Take it safe (pays for 1st, 2nd or 3rd) or risky (double for a win, +$2 for 2nd, nothing for 3rd). You can also take one Yes or No card on the side bet. Risky doubles it, but you lose the amount if you're wrong.`],
   ['4-play', 'Slip a card in', `Each round, add one card from your hand to the 8 race cards, or pass and save it. Your hand has to last all 3 rounds. Nothing is dealt again until the next race. Other players' cards stay face down.`],
   ['5-shuffle', 'Shuffle and race', `Once everyone is in, all the cards get shuffled into one pile. Then they're flipped one by one, and each one moves its mascot.`],
-  ['6-reveal', 'Read the cards', `+2 or +3 moves forward and −1 or −2 moves back. "Left" or "right" also changes lane. Off the side of the track is out. Star jumps to the next star. Spin turns the mascot around. Running into someone trips you, and a tripped mascot only moves 1 until a Recover card. Pink Everyone cards move the whole pack, but can't finish the race or trip anyone.`],
+  ['6-reveal', 'Read the cards', `+2 or +3 moves forward and −1 or −2 moves back. "Left" or "right" also changes lane. Off the side of the track is out. Star jumps to the next star, and the last stars are on the finish line. Spin turns the mascot around. Running into someone trips you, and a tripped mascot only moves 1 until a Recover card. Pink Everyone cards move the whole pack, but can't finish the race or trip anyone.`],
   ['7-fold', 'Lines and the fold', `After round 1 and round 2, anyone behind the line is out, and the track behind it folds away. Backing off the folded edge is out too. The first mascot out places last. If only one is left running, it walks home in 1st.`],
   ['8-payout', 'Get paid', `Crossing the finish locks in a place, and the race runs until every place is settled. Then your betting cards pay out and the next race begins.`],
 ];
@@ -618,9 +663,10 @@ function renderHomePreview(theme) {
 function renderHome(msg = '') {
   const theme = getTheme(prefTheme);
   applyTheme(theme);
+  delete document.documentElement.dataset.view;
   const code = location.hash.slice(1).toUpperCase();
   app.innerHTML = `
-    <section class="home">
+    <section class="home${/^[A-Z]{4}$/.test(code) ? ' invited' : ''}">
       <div class="intro">
         <h1>Heat Streak</h1>
         <p class="lede">Draft betting cards on five ${theme.nouns}, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.</p>
@@ -633,6 +679,8 @@ function renderHome(msg = '') {
             ${themePickerHTML(theme.id, { act: 'home-theme' })}
           </div>
           <button class="btn primary wide" name="create">Create room</button>
+          <div class="screen-host"><button class="btn wide" name="screen">Host on a big screen</button>
+            <small>This screen shows the race and everyone plays on their phone. The screen doesn't play.</small></div>
           <span class="or">or join a friend</span>
           <div class="join">
             <input class="field" id="code" maxlength="4" placeholder="Room code" aria-label="Room code" autocapitalize="characters" value="${esc(code)}">
@@ -663,11 +711,12 @@ function renderHome(msg = '') {
     e.preventDefault();
     const name = form.querySelector('#name').value.trim();
     const join = e.submitter?.name === 'join';
+    const screen = e.submitter?.name === 'screen';
     const code = join ? form.querySelector('#code').value.trim().toUpperCase() : randomCode();
-    if (!name) return renderHome('Add your name first');
+    if (!name && !screen) return renderHome('Add your name first');
     if (join && !/^[A-Z]{4}$/.test(code)) return renderHome('Room codes are four letters');
     form.querySelectorAll('button').forEach((b) => (b.disabled = true));
-    enter(code, name, !join, prefTheme);
+    enter(code, name, !join, prefTheme, screen);
   });
 }
 
@@ -682,6 +731,14 @@ function randomCode() {
 function renderRoomShell() {
   const theme = activeTheme();
   applyTheme(theme);
+  if (isPad(state)) {
+    app.innerHTML = `<div class="pad">
+      <header class="pad-top"><div id="pad-me"></div><button class="btn small" id="leave">Leave</button></header>
+      <main class="pad-main" id="pad-main" aria-live="polite"></main>
+      <footer class="pad-dock" id="pad-dock"></footer></div>`;
+    document.getElementById('leave').addEventListener('click', leave);
+    return;
+  }
   app.innerHTML = `
     <header class="top">
       <span class="logo">Heat Streak</span>
@@ -710,11 +767,19 @@ function renderRoomShell() {
 }
 
 function render(s = state) {
-  if (!document.getElementById('board')) return; // left the room
+  if (!document.getElementById('leave')) return; // left the room
   const theme = themeOf(s);
   applyTheme(theme);
+  Object.assign(document.documentElement.dataset, { view: isTV(s) ? 'tv' : isPad(s) ? 'pad' : '', phase: s.phase });
   if (pick != null && (s.phase !== 'drafting' || s.draft[s.pick] !== me || !takeable(s, pick))) pick = null; // selection only lives during your turn
   if (pick == null) closeChoice();
+  if (isPad(s)) {
+    const p = s.players[me];
+    patch('pad-me', p ? `<b>${esc(p.name)}</b><span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span>` : '');
+    patch('pad-main', pad(s, p));
+    patch('pad-dock', p && !['lobby', 'over'].includes(s.phase) ? p.bets.map((b) => betCard(b, '', 'div', '', theme)).join('') : '');
+    return;
+  }
   document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${rulesOf(s).races}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
   paintBoard(document.getElementById('board'), s.mascots, s.fold, rulesOf(s).lines, theme);
   patch('ranks', s.phase === 'lobby' ? '' : ranks(s));
@@ -723,7 +788,7 @@ function render(s = state) {
   document.getElementById('last').textContent = s.last ?? '';
   document.getElementById('seats').innerHTML = seats(s);
   patch('stage', stage(s));
-  patch('corner', s.players[me] ? corner(s, s.players[me]) : `<p class="muted">This room already has ${MAX_PLAYERS} players, so you're watching</p>`);
+  patch('corner', isTV(s) ? tvCorner(s) : s.players[me] ? corner(s, s.players[me]) : `<p class="muted">This room already has ${MAX_PLAYERS} players, so you're watching</p>`);
 }
 
 // Only touch the DOM when the markup changed, so focus and hover survive the reveal ticks.
@@ -773,6 +838,7 @@ function stage(s) {
   const theme = themeOf(s);
   switch (s.phase) {
     case 'lobby':
+      if (isTV(s)) return `${houseRules(s, true)}<button class="btn primary wide" data-act="start" ${s.order.length ? '' : 'disabled'}>Start game</button>`;
       return `<div class="sticky big"><small>Room code</small><b class="num">${s.code}</b>Send it to your friends, or click the code up top to copy the link</div>
         ${houseRules(s, host)}
         ${host ? `<button class="btn primary wide" data-act="start">Start game</button>` : `<p class="muted">${hostName} starts the game</p>`}`;
@@ -796,6 +862,7 @@ function stage(s) {
         ${host ? `<button class="btn primary wide" data-act="next">${last ? 'Final standings' : 'Next race'}</button>` : `<p class="muted">${hostName} starts the next race</p>`}`;
     }
     case 'over': {
+      if (isTV(s)) return `${houseRules(s, true)}<button class="btn primary wide" data-act="start">Play again</button>`;
       const ranked = Object.values(s.players).sort((a, b) => b.money - a.money);
       return `<h2 class="title">${esc(ranked[0].name)} takes it</h2>
         <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol>
@@ -841,22 +908,71 @@ function market(s) {
     const c = takeable(s, key);
     const side = key === 'yes' || key === 'no';
     const left = TIERS.length - s.taken.filter((id) => id.startsWith(`${key}-`)).length;
-    const disabled = !mine || !c || (side && hasSide);
+    const disabled = !c || (!isTV(s) && (!mine || (side && hasSide)));
     const pays = !c ? 'Gone' : side ? money(c.pay) : c.pay.join(' / ');
     const inner = `<span class="who">${side ? 'Side bet' : `${face(key, 'face', theme)}${esc(theme.mascots[key].name)}`}</span>
       ${side ? `<b>${key === 'yes' ? 'Yes' : 'No'}</b>` : ''}<b class="num pays">${pays}</b><span class="kind">${left} left</span>`;
     return `<div class="pile-of" data-left="${left}">${'<i></i>'.repeat(Math.max(0, left - 1))}
-      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${theme.mascots[key].color}`}" data-act="select" data-key="${key}" ${disabled ? 'disabled' : ''}>${strip(null)}${inner}</button></div>`;
-  }).join('');
+      <button class="bc${side ? ' side' : ''}" style="${side ? '' : `--m:${theme.mascots[key].color}`}" ${isTV(s) ? 'tabindex="-1"' : `data-act="select" data-key="${key}"`} ${disabled ? 'disabled' : ''}>${strip(null)}${inner}</button></div>`;
+  });
+  if (isPad(s)) cards.splice(theme.mascots.length, 0, `<div class="sticky"><small>Side bet</small><b>${esc(sideBetText(s.side, theme))}</b></div>`);
   return `<h2 class="title">${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
     <p class="muted">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · then ${upNext}` : ''}</p>
-    <div class="market">${cards}</div>
+    <div class="market">${cards.join('')}</div>
     <p class="muted">${mine ? 'Tap a card to take it safe or risky' : 'Risky pays double for a win, a little more for 2nd and nothing for 3rd'}</p>`;
 }
 
 // Cards slipped in this round: yours face up, everyone else's face down.
 const playedRow = (s, theme = themeOf(s)) => Object.entries(s.players).filter(([, q]) => q.played && q.played !== 'pass')
   .map(([id, q]) => (id === me ? raceCard(q.played, `disabled data-pid="${id}"`, 'small', theme) : `<span class="rc back small" data-pid="${id}" title="${esc(q.name)}'s card"></span>`)).join('');
+
+// Under the board on the big screen: how to join, the race cards, the commentary, or the final standings.
+function tvCorner(s) {
+  const theme = themeOf(s);
+  const side = s.side ? `<div class="sticky side-slot"><small>The side bet is</small><b>${esc(sideBetText(s.side, theme))}</b></div>` : '';
+  switch (s.phase) {
+    case 'lobby': return `<div class="join-panel"><div><h2>Join on your phone</h2><p>${qr ? 'Scan the code, or go to' : 'Go to'} <b>${esc(location.host + location.pathname.replace(/\/$/, ''))}</b> and enter</p>
+      <b class="room-code num">${s.code}</b><p>${s.order.length} of ${MAX_PLAYERS} players in</p></div>${qr ? `<div class="qr" role="img" aria-label="QR code to join the room">${qr}</div>` : ''}</div>`;
+    case 'over': {
+      const ranked = Object.values(s.players).sort((a, b) => b.money - a.money);
+      return `<div class="final"><h2 class="title">${esc(ranked[0].name)} takes it</h2>
+        <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol></div>`;
+    }
+    case 'drafting': case 'playing':
+      return `<div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small', theme)).join('')}${s.phase === 'playing' ? playedRow(s, theme) : ''}${side}</div>`;
+    default: return `<p class="call">${esc(s.last ?? '')}</p>${side}`;
+  }
+}
+
+// The phone in a big screen game: only what you need for your own move. Never taller than the screen.
+function pad(s, p) {
+  const theme = themeOf(s);
+  const note = (title, text = '', more = '') => `<div class="pad-note"><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}${more}</div>`;
+  if (presenceReady && !online.has(s.hostId)) return note('The big screen is offline', 'The game carries on when it comes back');
+  if (!p) return Object.keys(s.players).length >= MAX_PLAYERS ? note('This room is full', `It already has ${MAX_PLAYERS} players, but you can watch the big screen`) : note('Joining…');
+  const hand = (attrs = () => 'disabled') => (p.hand.length ? `<div class="hand">${p.hand.map((c, i) => raceCard(c, attrs(i), '', theme)).join('')}</div>` : '');
+  switch (s.phase) {
+    case 'lobby': return note(`You're in, ${esc(p.name)}`, 'Look at the big screen. The game starts there.');
+    case 'drafting': {
+      if (s.draft[s.pick] === me) return `<div class="pad-pick">${market(s)}<div class="chips" aria-label="Your hand"><small>Your hand</small>${p.hand.map((c) => `<span class="chip-card" style="--m:${(theme.mascots[c.m] ?? theme.everyone).color}">${c.m != null ? face(c.m, 'face', theme) : 'All '}${cardText(c)}</span>`).join('')}</div></div>`;
+      const ahead = s.draft.slice(s.pick).indexOf(me);
+      return note(`${esc(s.players[s.draft[s.pick]]?.name ?? 'Someone')} is picking`, ahead < 0 ? 'Your bets are done' : ahead === 1 ? 'You pick next' : `You pick after ${ahead} more`, `<h3>Your hand for this race</h3>${hand()}`);
+    }
+    case 'playing': {
+      if (!p.played) return note('Slip a card in', `Round ${s.round} of ${ROUNDS} · no refills this race`, `${hand((i) => `data-act="play" data-i="${i}"`)}<button class="btn wide" data-act="pass">Pass and save my cards</button>`);
+      const waiting = Object.values(s.players).filter((q) => !q.played).length;
+      const text = `Waiting for ${waiting} more`;
+      return p.played === 'pass' ? note(p.hand.length ? 'You passed' : 'No cards left', text) : note('Your card is in', text, raceCard(p.played, 'disabled', '', theme));
+    }
+    case 'revealing': return note('Watch the big screen', `Round ${s.round} of ${ROUNDS}`);
+    case 'results': return note(p.delta > 0 ? `You won ${money(p.delta)}` : p.delta < 0 ? `You lost ${money(-p.delta)}` : 'You broke even', `${esc(theme.mascots[s.winner].name)} won the race. Back to the big screen.`);
+    case 'over': {
+      const all = Object.values(s.players);
+      const place = all.filter((q) => q.money > p.money).length + 1;
+      return note(place === 1 ? 'You win!' : `You came ${ORD[place - 1] ?? `${place}th`}`, `You finished with ${money(p.money)}`);
+    }
+  }
+}
 
 // Your corner of the table: your bets, your hand, the side bet and your money.
 function corner(s, p) {
@@ -912,5 +1028,5 @@ app.addEventListener('click', (e) => {
 // Rejoin straight away after a refresh when we already know the room and our name.
 const savedName = store.get('hs-name');
 const hashCode = location.hash.slice(1).toUpperCase();
-if (savedName && /^[A-Z]{4}$/.test(hashCode)) enter(hashCode, savedName, false);
+if ((savedName || store.get('hs-screen') === hashCode) && /^[A-Z]{4}$/.test(hashCode)) enter(hashCode, savedName ?? '', false);
 else renderHome();
