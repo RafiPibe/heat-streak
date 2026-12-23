@@ -491,7 +491,7 @@ function boardHTML(theme = activeTheme()) {
   const tiles = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      const star = STARS.some(([sr, sc]) => sr === r && sc === c);
+      const star = c !== FINISH && STARS.some(([sr, sc]) => sr === r && sc === c);
       tiles.push(`<i class="tile${(r + c) % 2 ? ' alt' : ''}${c === FINISH ? ' finish' : ''}${star ? ' star' : ''}" data-c="${c}" style="--c:${c}"></i>`);
     }
   }
@@ -593,7 +593,7 @@ const HOWTO = [
   ['3-bet', 'Draft two betting cards', `Take turns picking betting cards, one at a time, going round the table and then back. Each mascot has 3 cards, and the first one pays most. Take it safe (pays for 1st, 2nd or 3rd) or risky (double for a win, +$2 for 2nd, nothing for 3rd). You can also take one Yes or No card on the side bet. Risky doubles it, but you lose the amount if you're wrong.`],
   ['4-play', 'Slip a card in', `Each round, add one card from your hand to the 8 race cards, or pass and save it. Your hand has to last all 3 rounds. Nothing is dealt again until the next race. Other players' cards stay face down.`],
   ['5-shuffle', 'Shuffle and race', `Once everyone is in, all the cards get shuffled into one pile. Then they're flipped one by one, and each one moves its mascot.`],
-  ['6-reveal', 'Read the cards', `+2 or +3 moves forward and −1 or −2 moves back. "Left" or "right" also changes lane. Off the side of the track is out. Star jumps to the next star, and the last stars are on the finish line. Spin turns the mascot around. Running into someone trips you, and a tripped mascot only moves 1 until a Recover card. Pink Everyone cards move the whole pack, but can't finish the race or trip anyone.`],
+  ['6-reveal', 'Read the cards', `+2 or +3 moves forward and −1 or −2 moves back. "Left" or "right" also changes lane. Off the side of the track is out. Star jumps to the next star, or over the finish line once you're past the last one. Spin turns the mascot around. Running into someone trips you, and a tripped mascot only moves 1 until a Recover card. Pink Everyone cards move the whole pack, but can't finish the race or trip anyone.`],
   ['7-fold', 'Lines and the fold', `After round 1 and round 2, anyone behind the line is out, and the track behind it folds away. Backing off the folded edge is out too. The first mascot out places last. If only one is left running, it walks home in 1st.`],
   ['8-payout', 'Get paid', `Crossing the finish locks in a place, and the race runs until every place is settled. Then your betting cards pay out and the next race begins.`],
 ];

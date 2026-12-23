@@ -216,7 +216,6 @@ h2, h3 { margin: 0; font-weight: 600; }
 .tile.alt { background: var(--tile-alt); }
 .tile.finish { background: repeating-conic-gradient(var(--cream) 0 25%, var(--ink) 0 50%) 0 0 / 12px 12px; }
 .tile.star::before { content: '★'; color: var(--star); font-size: clamp(14px, 2.2vw, 30px); opacity: 0.85; }
-.tile.finish.star::before { color: var(--accent); opacity: 1; -webkit-text-stroke: 0.18em var(--ink); paint-order: stroke fill; }
 .line {
   position: absolute;
   top: -12px;
