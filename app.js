@@ -589,6 +589,17 @@ addEventListener('keydown', (e) => {
 });
 const won = (n) => `<span class="won ${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${n > 0 ? '+' : ''}${money(n)}</span>`;
 
+// Line icons (lucide), drawn in the current text colour.
+const ICONS = {
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  sound: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>',
+  mute: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/>',
+  leave: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  tv: '<rect width="20" height="15" x="2" y="7" rx="2"/><path d="m17 2-5 5-5-5"/>',
+};
+const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+
 // ---------- how to play ----------
 
 const HOWTO = [
@@ -670,27 +681,28 @@ function renderHome(msg = '') {
   delete document.documentElement.dataset.view;
   const code = location.hash.slice(1).toUpperCase();
   app.innerHTML = `
+    <header class="top home-top"><span class="logo">Heat Streak</span>
+      <button type="button" class="btn ghost small" id="howto">${icon('help')}How to play</button></header>
     <section class="home${/^[A-Z]{4}$/.test(code) ? ' invited' : ''}">
       <div class="intro">
-        <h1>Heat Streak</h1>
+        <h1>Bet on the race, then rig it</h1>
         <p class="lede">Draft betting cards on five ${theme.nouns}, then slip a race card into the shuffled pile to push yours ahead or trip up the rest. Two to six friends, five races.</p>
-        <button type="button" class="btn how-btn" id="howto">How to play</button>
-        <form id="home" class="note-card" novalidate>
-          <label for="name">Your name</label>
+        <form id="home" class="panel entry" novalidate>
+          <label class="field-label" for="name">Your name</label>
           <input class="field" id="name" maxlength="16" autocomplete="nickname" value="${esc(store.get('hs-name') ?? '')}">
           <div class="theme-field">
-            <label>Theme</label>
+            <span class="field-label">Theme</span>
             ${themePickerHTML(theme.id, { act: 'home-theme' })}
           </div>
           <button class="btn primary wide" name="create">Create room</button>
-          <div class="screen-host"><button class="btn wide" name="screen">Host on a big screen</button>
-            <small>This screen shows the race and everyone plays on their phone. The screen doesn't play.</small></div>
-          <span class="or">or join a friend</span>
+          <div class="or"><span>or join a friend</span></div>
           <div class="join">
             <input class="field" id="code" maxlength="4" placeholder="Room code" aria-label="Room code" autocapitalize="characters" value="${esc(code)}">
             <button class="btn" name="join">Join</button>
           </div>
           <p class="error" role="alert">${esc(msg)}</p>
+          <div class="screen-host"><button class="btn ghost wide" name="screen">${icon('tv')}Host on a big screen</button>
+            <small>The TV shows the race and everyone plays on their phone</small></div>
         </form>
       </div>
       <div class="showcase" id="preview" aria-hidden="true"></div>
@@ -737,7 +749,7 @@ function renderRoomShell() {
   applyTheme(theme);
   if (isPad(state)) {
     app.innerHTML = `<div class="pad">
-      <header class="pad-top"><div id="pad-me"></div><button class="btn small" id="leave">Leave</button></header>
+      <header class="pad-top"><div id="pad-me"></div><button class="btn ghost icon-btn" id="leave" aria-label="Leave room" title="Leave room">${icon('leave')}</button></header>
       <main class="pad-main" id="pad-main" aria-live="polite"></main>
       <footer class="pad-dock" id="pad-dock"></footer></div>`;
     document.getElementById('leave').addEventListener('click', leave);
@@ -748,24 +760,36 @@ function renderRoomShell() {
       <span class="logo">Heat Streak</span>
       <span class="chip num" id="round"></span>
       <span class="tools">
-        <button class="key" id="code" title="Copy invite link">${state.code}</button>
-        <button class="btn small" id="howto">How to play</button>
-        <button class="btn small" id="sound" aria-pressed="${!isMuted()}">${isMuted() ? 'Sound off' : 'Sound on'}</button>
-        <button class="btn small" id="leave">Leave</button>
+        <button class="key" id="code" title="Copy invite link">${icon('copy')}<span>${state.code}</span></button>
+        <button class="btn ghost icon-btn" id="howto" aria-label="How to play" title="How to play">${icon('help')}</button>
+        <button class="btn ghost icon-btn" id="sound" aria-pressed="${!isMuted()}" aria-label="Sound" title="${isMuted() ? 'Sound off' : 'Sound on'}">${icon(isMuted() ? 'mute' : 'sound')}</button>
+        <button class="btn ghost icon-btn" id="leave" aria-label="Leave room" title="Leave room">${icon('leave')}</button>
       </span>
     </header>
-    <div class="topline"><ol class="ranks" id="ranks" aria-label="Standings"></ol><div class="seats" id="seats"></div></div>
     <main class="table">
-      <section class="play" id="board" aria-label="Race track">${boardHTML(theme)}<p class="caption" aria-live="polite"><span id="status"></span><span id="last"></span></p></section>
-      <section class="stage" id="stage"></section>
-    </main>
-    <section class="corner" id="corner"></section>`;
-  document.getElementById('code').addEventListener('click', () => navigator.clipboard?.writeText(location.href));
+      <div class="play-col">
+        <ol class="ranks" id="ranks" aria-label="Standings"></ol>
+        <section class="play" id="board" aria-label="Race track">${boardHTML(theme)}<p class="caption" aria-live="polite"><span id="status"></span><span id="last"></span></p></section>
+        <section class="corner" id="corner"></section>
+      </div>
+      <aside class="rail">
+        <section class="stage" id="stage"></section>
+        <div class="seats" id="seats" aria-label="Other players"></div>
+      </aside>
+    </main>`;
+  document.getElementById('code').addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    navigator.clipboard?.writeText(location.href).then(() => {
+      b.querySelector('span').textContent = 'Copied';
+      setTimeout(() => { b.querySelector('span').textContent = state?.code ?? ''; }, 1400);
+    });
+  });
   document.getElementById('leave').addEventListener('click', leave);
   document.getElementById('howto').addEventListener('click', openHowTo);
   document.getElementById('sound').addEventListener('click', (e) => {
     setMuted(!isMuted());
-    e.currentTarget.textContent = isMuted() ? 'Sound off' : 'Sound on';
+    e.currentTarget.innerHTML = icon(isMuted() ? 'mute' : 'sound');
+    e.currentTarget.title = isMuted() ? 'Sound off' : 'Sound on';
     e.currentTarget.setAttribute('aria-pressed', !isMuted());
   });
 }
@@ -784,7 +808,7 @@ function render(s = state) {
     patch('pad-dock', p && !['lobby', 'over'].includes(s.phase) ? p.bets.map((b) => betCard(b, '', 'div', '', theme)).join('') : '');
     return;
   }
-  document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${rulesOf(s).races}${s.round ? ` · Round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
+  document.getElementById('round').textContent = s.race ? `Race ${s.race} of ${rulesOf(s).races}${s.round ? `, round ${s.round} of ${ROUNDS}` : ''}` : 'Lobby';
   paintBoard(document.getElementById('board'), s.mascots, s.fold, rulesOf(s).lines, theme);
   patch('ranks', s.phase === 'lobby' ? '' : ranks(s));
   document.getElementById('status').textContent =
@@ -851,14 +875,14 @@ function stage(s) {
   switch (s.phase) {
     case 'lobby':
       if (isTV(s)) return `${houseRules(s, true)}<button class="btn primary wide" data-act="start" ${s.order.length ? '' : 'disabled'}>Start game</button>`;
-      return `<div class="sticky big"><small>Room code</small><b class="num">${s.code}</b>Send it to your friends, or click the code up top to copy the link</div>
+      return `<div class="sticky big"><small>Room code</small><b class="num">${s.code}</b>Send it to your friends, or copy the link from the code up top</div>
         ${houseRules(s, host)}
         ${host ? `<button class="btn primary wide" data-act="start">Start game</button>` : `<p class="muted">${hostName} starts the game</p>`}`;
     case 'drafting': return market(s);
     case 'playing': {
       const waiting = Object.values(s.players).filter((q) => !q.played).length;
-      return `<div><h2 class="title">Slip a card in</h2><p class="muted">Everyone adds a card from their hand to the ${s.base.length} race cards below, or passes. Then they all get shuffled into the pile</p></div>
-        ${host && waiting ? `<button class="btn wide" data-act="reveal">Reveal now · ${waiting} still choosing</button>` : ''}`;
+      return `<div><h2 class="title">Slip a card in</h2><p class="muted">Add one card from your hand to the ${s.base.length} race cards, or pass. Then they all get shuffled into the pile</p></div>
+        ${host && waiting ? `<button class="btn wide" data-act="reveal">Reveal now, ${waiting} still choosing</button>` : ''}`;
     }
     case 'revealing': {
       const c = s.pile[s.step - 1];
@@ -870,15 +894,15 @@ function stage(s) {
       const last = s.race >= rulesOf(s).races;
       return `<div class="winner" style="--m:${theme.mascots[s.winner].color}">${face(s.winner, 'face big', theme)}<h2>${esc(theme.mascots[s.winner].name)} wins</h2></div>
         <ol class="placing">${s.placing.slice(1).map((i) => `<li>${face(i, 'face', theme)}<span>${esc(theme.mascots[i].name)}</span><span class="muted">${statusOf(s.mascots[i])}</span></li>`).join('')}</ol>
-        <div class="sticky">Side bet: ${esc(sideBetText(s.side, theme))} · <b>${s.yes ? 'Yes' : 'No'}</b></div>
+        <div class="sticky"><small>Side bet: ${esc(sideBetText(s.side, theme))}</small><b>${s.yes ? 'Yes' : 'No'}</b></div>
         ${isTV(s) ? readyList(s) : ''}
-        ${host ? `<button class="btn primary wide" data-act="next">${last ? 'Final standings' : 'Next race'}${unready(s) && isTV(s) ? ` · ${unready(s)} not ready` : ''}</button>` : `<p class="muted">${hostName} starts the next race</p>`}`;
+        ${host ? `<button class="btn primary wide" data-act="next">${last ? 'Final standings' : 'Next race'}${unready(s) && isTV(s) ? `, ${unready(s)} not ready` : ''}</button>` : `<p class="muted">${hostName} starts the next race</p>`}`;
     }
     case 'over': {
       if (isTV(s)) return `${houseRules(s, true)}<button class="btn primary wide" data-act="start">Play again</button>`;
       const ranked = Object.values(s.players).sort((a, b) => b.money - a.money);
       return `<h2 class="title">${esc(ranked[0].name)} takes it</h2>
-        <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol>
+        <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol>
         ${houseRules(s, host)}
         ${host ? `<button class="btn primary wide" data-act="start">Play again</button>` : `<p class="muted">${hostName} can start a new game</p>`}`;
     }
@@ -897,7 +921,7 @@ function houseRules(s, host) {
   const r = rulesOf(s);
   const theme = themeOf(s);
   const ruleText = (key, val) => (key === 'globals' && !val ? `Only single-${theme.noun} cards` : RULE_TEXT[key][val][1]);
-  return `<div class="rules"><h3>House rules${host ? '' : ` · set by ${esc(s.players[s.hostId]?.name ?? 'the host')}`}</h3>
+  return `<div class="rules"><h3>House rules${host ? '' : ` <small>set by ${esc(s.players[s.hostId]?.name ?? 'the host')}</small>`}</h3>
     <div class="rule theme-rule"><span class="rule-name">Theme</span>
       ${themePickerHTML(r.theme, { disabled: !host, act: 'rule' })}
       <small>${esc(theme.desc)}</small></div>
@@ -930,7 +954,7 @@ function market(s) {
   });
   if (isPad(s)) cards.splice(theme.mascots.length, 0, `<div class="sticky"><small>Side bet</small><b>${esc(sideBetText(s.side, theme))}</b></div>`);
   return `<h2 class="title">${mine ? 'Your pick' : `${esc(s.players[turn]?.name ?? '')} is picking`}</h2>
-    <p class="muted">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? ` · then ${upNext}` : ''}</p>
+    <p class="muted">Pick ${s.pick + 1} of ${s.draft.length}${upNext ? `, then ${upNext}` : ''}</p>
     <div class="market">${cards.join('')}</div>
     <p class="muted">${mine ? 'Tap a card to take it safe or risky' : 'Risky pays double for a win, a little more for 2nd and nothing for 3rd'}</p>`;
 }
@@ -949,7 +973,7 @@ function tvCorner(s) {
     case 'over': {
       const ranked = Object.values(s.players).sort((a, b) => b.money - a.money);
       return `<div class="final"><h2 class="title">${esc(ranked[0].name)} takes it</h2>
-        <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol></div>`;
+        <ol class="standings">${ranked.map((p) => `<li><span>${esc(p.name)}</span><b class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</b></li>`).join('')}</ol></div>`;
     }
     case 'drafting': case 'playing':
       return `<div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small', theme)).join('')}${s.phase === 'playing' ? playedRow(s, theme) : ''}${side}</div>`;
@@ -972,19 +996,19 @@ function pad(s, p) {
       return note(`${esc(s.players[s.draft[s.pick]]?.name ?? 'Someone')} is picking`, ahead < 0 ? 'Your bets are done' : ahead === 1 ? 'You pick next' : `You pick after ${ahead} more`, `<h3>Your hand for this race</h3>${hand()}`);
     }
     case 'playing': {
-      if (!p.played) return note('Slip a card in', `Round ${s.round} of ${ROUNDS} · no refills this race`, `${hand((i) => `data-act="play" data-i="${i}"`)}<button class="btn wide" data-act="pass">Pass and save my cards</button>`);
+      if (!p.played) return note('Slip a card in', `Round ${s.round} of ${ROUNDS}, no refills this race`, `${hand((i) => `data-act="play" data-i="${i}"`)}<button class="btn wide" data-act="pass">Pass and save my cards</button>`);
       const waiting = Object.values(s.players).filter((q) => !q.played).length;
       const text = `Waiting for ${waiting} more`;
       return p.played === 'pass' ? note(p.hand.length ? 'You passed' : 'No cards left', text) : note('Your card is in', text, raceCard(p.played, 'disabled', '', theme));
     }
     case 'revealing': return note('Watch the big screen', `Round ${s.round} of ${ROUNDS}`);
     case 'results': return note(p.delta > 0 ? `You won ${money(p.delta)}` : p.delta < 0 ? `You lost ${money(-p.delta)}` : 'You broke even', `${esc(theme.mascots[s.winner].name)} won the race`, p.ready
-      ? `<p class="set">You're ready${unready(s) ? ` · waiting for ${unready(s)} more` : '. Look at the big screen'}</p>`
+      ? `<p class="set">You're ready${unready(s) ? `, waiting for ${unready(s)} more` : '. Look at the big screen'}</p>`
       : `<button class="btn primary wide ready" data-act="ready">${s.race >= rulesOf(s).races ? 'Ready for the final standings' : "I'm ready for the next race"}</button>`);
     case 'over': {
       const all = Object.values(s.players);
       const place = all.filter((q) => q.money > p.money).length + 1;
-      return note(place === 1 ? 'You win!' : `You came ${ORD[place - 1] ?? `${place}th`}`, `You finished with ${money(p.money)}`);
+      return note(place === 1 ? 'You win' : `You came ${ORD[place - 1] ?? `${place}th`}`, `You finished with ${money(p.money)}`);
     }
   }
 }
@@ -997,27 +1021,27 @@ function corner(s, p) {
   const cards = (attrs) => p.hand.map((c, i) => raceCard(c, attrs(i), '', theme)).join('');
   const left = `${p.hand.length} card${p.hand.length === 1 ? '' : 's'} left for this race`;
   if (s.phase === 'playing' && !p.played) {
-    hand = `<div class="group"><h3>Your hand · play one, or pass and save them · ${left}</h3>
+    hand = `<div class="group hand-group live"><h3>Your hand <small>Play one or pass, ${left}</small></h3>
       <div class="hand">${cards((i) => `data-act="play" data-i="${i}"`)}<button class="btn pass" data-act="pass">Pass this round</button></div></div>`;
   } else if (s.phase === 'drafting' && p.hand.length) {
-    hand = `<div class="group"><h3>Your hand for the whole race · one card per round at most, no refills</h3><div class="hand">${cards(() => 'disabled')}</div></div>`;
+    hand = `<div class="group hand-group"><h3>Your hand for this race <small>One card a round, no refills</small></h3><div class="hand">${cards(() => 'disabled')}</div></div>`;
   } else if (p.played && (s.phase === 'playing' || s.phase === 'revealing')) {
     const waiting = Object.values(s.players).filter((q) => !q.played).length;
     const passed = p.played === 'pass';
     const title = passed ? (p.hand.length ? 'You passed this round' : 'No cards left, you sit this round out')
-      : s.phase === 'playing' && waiting ? `Your card is in · waiting for ${waiting}` : 'Your card is in the pile';
-    hand = `<div class="group"><h3>${title}</h3><div class="hand">${passed || s.phase === 'playing' ? '' : raceCard(p.played, 'disabled', 'in-pile', theme)}${cards(() => 'disabled')}</div></div>`;
+      : s.phase === 'playing' && waiting ? `Your card is in, waiting for ${waiting} more` : 'Your card is in the pile';
+    hand = `<div class="group hand-group"><h3>${title}</h3><div class="hand">${passed || s.phase === 'playing' ? '' : raceCard(p.played, 'disabled', 'in-pile', theme)}${cards(() => 'disabled')}</div></div>`;
   }
   const bets = p.bets.length
     ? p.bets.map((b) => betCard(b, '', 'div', '', theme)).join('')
     : `<div class="bc empty">${s.phase === 'drafting' ? 'Your betting cards land here' : 'No bets this race'}</div>`;
   const sideText = esc(sideBetText(s.side, theme));
   return `
-    ${['drafting', 'playing'].includes(s.phase) ? `<div class="group race8"><h3>This race's ${s.base.length} race cards · they get shuffled with yours each round</h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small', theme)).join('')}${s.phase === 'playing' ? playedRow(s, theme) : ''}<div class="sticky side-slot"><small>The side bet is</small><b>${sideText}</b></div></div></div>` : ''}
+    ${['drafting', 'playing'].includes(s.phase) ? `<div class="group race8"><h3>Race cards <small>${s.base.length} face up, shuffled in with yours each round</small></h3><div class="row8">${s.base.map((c) => raceCard(c, 'disabled', 'small', theme)).join('')}${s.phase === 'playing' ? playedRow(s, theme) : ''}<div class="sticky side-slot"><small>The side bet is</small><b>${sideText}</b></div></div></div>` : ''}
     <div class="group"><h3>Your betting cards</h3><div class="bets">${bets}</div></div>
     ${hand}
     ${s.side && !['over', 'results', 'drafting', 'playing'].includes(s.phase) ? `<div class="sticky"><small>Side bet this race</small><b>${sideText}</b></div>` : ''}
-    <div class="wallet"><h3>${esc(p.name)}${isHost() ? ' · host' : ''}</h3><span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span>
+    <div class="wallet"><h3>${esc(p.name)}${isHost() ? ' <small>Host</small>' : ''}</h3><span class="cash num${p.money < 0 ? ' neg' : ''}">${money(p.money)}</span>
       ${s.phase === 'results' && p.bets.length ? won(p.delta) : ''}</div>`;
 }
 
